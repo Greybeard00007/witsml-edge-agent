@@ -1,28 +1,26 @@
+'use strict';
+
 /**
- * Optional Edge API Key authentication middleware.
- * When process.env.EDGE_API_KEY is set, requires a matching 'X-Edge-Key' header
- * or 'Authorization: Bearer <key>' header on mutating endpoints.
- * When unset, allows requests through for zero-config local/demo operation.
+ * API key middleware for write endpoints. Accepts `X-Edge-Key: <key>` or
+ * `Authorization: Bearer <key>`. Compares SHA-256 digests in constant time.
+ * With no key configured it lets requests through (local demo mode), and the
+ * server logs a warning at startup.
  */
-function requireEdgeApiKey(req, res, next) {
-    const expectedKey = process.env.EDGE_API_KEY;
-    if (!expectedKey) {
-        return next();
-    }
 
-    const headerKey = req.headers['x-edge-key'];
-    const authHeader = req.headers.authorization || '';
-    const bearerKey = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
-    const providedKey = headerKey || bearerKey;
+const crypto = require('node:crypto');
 
-    if (providedKey && providedKey === expectedKey) {
-        return next();
-    }
+const digest = (value) => crypto.createHash('sha256').update(String(value)).digest();
 
-    return res.status(401).json({
-        status: 'error',
-        message: 'Unauthorized: valid X-Edge-Key or Bearer token required'
-    });
+function createApiKeyGuard(expectedKey) {
+    const expected = expectedKey ? digest(expectedKey) : null;
+    return function requireEdgeApiKey(req, res, next) {
+        if (!expected) return next();
+        const header = req.get('x-edge-key');
+        const auth = req.get('authorization') || '';
+        const provided = header || (auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
+        if (provided && crypto.timingSafeEqual(digest(provided), expected)) return next();
+        return res.status(401).json({ status: 'error', message: 'Unauthorized: valid X-Edge-Key or Bearer token required' });
+    };
 }
 
-module.exports = { requireEdgeApiKey };
+module.exports = { createApiKeyGuard };

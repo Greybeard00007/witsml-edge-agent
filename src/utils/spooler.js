@@ -1,122 +1,113 @@
-const fs = require('fs');
-const path = require('path');
-const { edgeSpoolPendingGauge } = require('./metrics');
+'use strict';
 
-const spoolDir = path.join(__dirname, '../../logs');
-const spoolFilePath = path.join(spoolDir, 'edge-spool.jsonl');
+/**
+ * Store-and-forward spool for writes that fail while the database is unreachable.
+ *
+ * - Records keep their original window timestamps (they are inside the payload),
+ *   so replay puts them in the right place in the time series.
+ * - The spool is capped; when full, the oldest record is dropped and counted.
+ * - A record that fails `maxAttempts` replays in a row is moved to a dead-letter file
+ *   instead of blocking the spool forever (e.g. a row the database will always reject).
+ */
 
-let spoolQueue = [];
-let isFlushing = false;
+const fs = require('node:fs');
+const path = require('node:path');
 
-function loadSpoolFromDisk() {
-    try {
-        if (!fs.existsSync(spoolFilePath)) {
-            spoolQueue = [];
-            edgeSpoolPendingGauge.set(0);
-            return;
-        }
-        const raw = fs.readFileSync(spoolFilePath, 'utf8');
-        spoolQueue = raw
-            .split('\n')
-            .map((line) => line.trim())
-            .filter(Boolean)
-            .map((line) => {
-                try {
-                    return JSON.parse(line);
-                } catch {
-                    return null;
-                }
-            })
-            .filter(Boolean);
-        edgeSpoolPendingGauge.set(spoolQueue.length);
-    } catch (err) {
-        spoolQueue = [];
-        edgeSpoolPendingGauge.set(0);
-    }
-}
-
-function persistSpoolToDisk() {
-    try {
-        if (!fs.existsSync(spoolDir)) {
-            fs.mkdirSync(spoolDir, { recursive: true });
-        }
-        if (spoolQueue.length === 0) {
-            if (fs.existsSync(spoolFilePath)) {
-                fs.unlinkSync(spoolFilePath);
-            }
-        } else {
-            const payload = spoolQueue.map((item) => JSON.stringify(item)).join('\n') + '\n';
-            fs.writeFileSync(spoolFilePath, payload, 'utf8');
-        }
-    } catch (err) {
-        console.warn('[Edge Spooler] Disk persistence warning:', err.message);
-    }
-    edgeSpoolPendingGauge.set(spoolQueue.length);
-}
-
-loadSpoolFromDisk();
-
-function enqueueSpoolRecord(type, data) {
-    const entry = {
-        type,
-        spooled_at: new Date().toISOString(),
-        data
-    };
-    spoolQueue.push(entry);
-    // Cap spool at 1000 records to bound edge disk usage
-    if (spoolQueue.length > 1000) {
-        spoolQueue.shift();
-    }
-    persistSpoolToDisk();
-    return entry;
-}
-
-async function flushSpool(handlers) {
-    if (isFlushing || spoolQueue.length === 0) {
-        return { flushed: 0, remaining: spoolQueue.length };
-    }
-    isFlushing = true;
-    let flushed = 0;
-    const remaining = [];
-
-    try {
-        for (const item of spoolQueue) {
+function readJsonl(file) {
+    if (!fs.existsSync(file)) return [];
+    return fs
+        .readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((line) => line.trim())
+        .map((line) => {
             try {
-                if (item.type === 'batch' && handlers?.onBatch) {
-                    await handlers.onBatch(item.data);
-                    flushed++;
-                } else if (item.type === 'decision' && handlers?.onDecision) {
-                    await handlers.onDecision(item.data);
-                    flushed++;
-                }
-            } catch (err) {
-                remaining.push(item);
+                return JSON.parse(line);
+            } catch {
+                return null;
             }
+        })
+        .filter(Boolean);
+}
+
+function createSpooler({ dir, maxRecords = 1000, maxAttempts = 5, metrics } = {}) {
+    const spoolFile = path.join(dir, 'edge-spool.jsonl');
+    const deadFile = path.join(dir, 'edge-spool.dead.jsonl');
+    let queue = readJsonl(spoolFile);
+    let flushing = false;
+    let dropped = 0;
+    let deadLettered = 0;
+
+    function persist() {
+        fs.mkdirSync(dir, { recursive: true });
+        if (queue.length === 0) {
+            fs.rmSync(spoolFile, { force: true });
+        } else {
+            fs.writeFileSync(spoolFile, queue.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
         }
-        spoolQueue = remaining;
-        persistSpoolToDisk();
-    } finally {
-        isFlushing = false;
+        metrics?.spoolPending.set(queue.length);
     }
 
-    return { flushed, remaining: spoolQueue.length };
+    function enqueue(type, data) {
+        queue.push({ type, spooled_at: new Date().toISOString(), attempts: 0, data });
+        while (queue.length > maxRecords) {
+            queue.shift();
+            dropped += 1;
+        }
+        persist();
+    }
+
+    /** handlers: { batch: async (data) => {}, decision: async (data) => {} } */
+    async function flush(handlers) {
+        if (flushing || queue.length === 0) return { flushed: 0, remaining: queue.length };
+        flushing = true;
+        let flushed = 0;
+        const remaining = [];
+        try {
+            for (const record of queue) {
+                const handler = handlers[record.type];
+                if (!handler) {
+                    remaining.push(record);
+                    continue;
+                }
+                try {
+                    await handler(record.data);
+                    flushed += 1;
+                } catch (err) {
+                    record.attempts = (record.attempts || 0) + 1;
+                    record.last_error = err.message;
+                    if (record.attempts >= maxAttempts) {
+                        fs.mkdirSync(dir, { recursive: true });
+                        fs.appendFileSync(deadFile, JSON.stringify(record) + '\n', 'utf8');
+                        deadLettered += 1;
+                    } else {
+                        remaining.push(record);
+                    }
+                }
+            }
+            queue = remaining;
+            persist();
+        } finally {
+            flushing = false;
+        }
+        return { flushed, remaining: queue.length };
+    }
+
+    function status() {
+        return {
+            pending_count: queue.length,
+            dropped_count: dropped,
+            dead_lettered_count: deadLettered,
+            spool_file: spoolFile,
+        };
+    }
+
+    function clear() {
+        queue = [];
+        persist();
+    }
+
+    metrics?.spoolPending.set(queue.length);
+    return { enqueue, flush, status, clear };
 }
 
-function clearSpool() {
-    spoolQueue = [];
-    persistSpoolToDisk();
-}
-
-function getSpoolStatus() {
-    return {
-        pending_count: spoolQueue.length,
-        spool_file: 'logs/edge-spool.jsonl'
-    };
-}
-
-module.exports = {
-    enqueueSpoolRecord,
-    flushSpool,
-    clearSpool,
-    getSpoolStatus
-};
+module.exports = { createSpooler };

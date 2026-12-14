@@ -102,7 +102,7 @@
         "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
         "textMode": "auto"
       },
-      "title": "ILT Events Detected",
+      "title": "Windows Outside SOP",
       "type": "stat",
       "targets": [
         {
@@ -138,7 +138,7 @@
         "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
         "textMode": "auto"
       },
-      "title": "Cumulative ILT Duration",
+      "title": "Time Outside SOP",
       "type": "stat",
       "targets": [
         {
@@ -174,7 +174,7 @@
         "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
         "textMode": "auto"
       },
-      "title": "Cumulative ILT Cost ($ USD)",
+      "title": "Cost of Time Outside SOP (USD)",
       "type": "stat",
       "targets": [
         {
@@ -209,7 +209,7 @@
         "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
         "textMode": "auto"
       },
-      "title": "Well Control / Hydraulic Alerts",
+      "title": "Well Control and Hydraulic Flags",
       "type": "stat",
       "targets": [
         {
@@ -271,16 +271,16 @@
         "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
         "tooltip": { "mode": "multi", "sort": "none" }
       },
-      "title": "Ollama (qwen2.5:1.5b) AI Inference Latency",
+      "title": "LLM Narration Latency (optional; rules do not wait on it)",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "witsml_ai_inference_duration_seconds_sum / witsml_ai_inference_duration_seconds_count",
+          "expr": "sum(rate(witsml_narration_duration_seconds_sum[5m])) / sum(rate(witsml_narration_duration_seconds_count[5m]))",
           "legendFormat": "Avg Latency ({{model}})",
           "refId": "A"
         },
         {
-          "expr": "histogram_quantile(0.95, sum(rate(witsml_ai_inference_duration_seconds_bucket[5m])) by (le, model))",
+          "expr": "histogram_quantile(0.95, sum(rate(witsml_narration_duration_seconds_bucket[5m])) by (le, model))",
           "legendFormat": "p95 Latency ({{model}})",
           "refId": "B"
         }
@@ -339,16 +339,16 @@
         "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
         "tooltip": { "mode": "multi", "sort": "none" }
       },
-      "title": "Edge AI Inference Queue Depth & Decisions by State",
+      "title": "Narration Queue Depth and Decisions by State",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "witsml_ai_queue_depth",
+          "expr": "witsml_narration_queue_depth",
           "legendFormat": "Pending Queue Depth",
           "refId": "A"
         },
         {
-          "expr": "sum(witsml_ai_decisions_total) by (actual_state, is_ilt)",
+          "expr": "sum(witsml_decisions_total) by (actual_state, is_ilt)",
           "legendFormat": "Decisions ({{actual_state}}, ILT={{is_ilt}})",
           "refId": "B"
         }
@@ -377,7 +377,7 @@
         "showHeader": true,
         "sortBy": [{ "desc": true, "displayName": "timestamp" }]
       },
-      "title": "Recent Edge AI Decisions & ILT Justifications (TimescaleDB)",
+      "title": "Recent Decisions: Rule Justification and LLM Narrative",
       "type": "table",
       "targets": [
         {
@@ -385,7 +385,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT timestamp, rig_id, well_id, declared_op, actual_state, is_ilt, ilt_duration_seconds, ilt_cost_usd, rop_fphr, mse_psi, hydraulic_status, confidence_score, justification FROM ai_decisions ORDER BY timestamp DESC LIMIT 50;",
+          "rawSql": "SELECT timestamp, rig_id, well_id, declared_op, actual_state, is_ilt, ilt_duration_seconds, ilt_cost_usd, rop_fphr, mse_psi, hydraulic_status, justification, narrative, narration_status FROM ai_decisions ORDER BY timestamp DESC LIMIT 50;",
           "refId": "A"
         }
       ]
@@ -409,7 +409,7 @@
         "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
         "tooltip": { "mode": "multi", "sort": "none" }
       },
-      "title": "Hourly ILT Lost Time Rollup (TimescaleDB time_bucket)",
+      "title": "Hourly Time Outside SOP (time_bucket)",
       "type": "timeseries",
       "targets": [
         {
@@ -417,7 +417,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT time_bucket('1 hour', timestamp) AS time, COALESCE(rig_id, 'Rig-412') AS metric, COALESCE(SUM(ilt_duration_seconds) FILTER (WHERE is_ilt = true), 0)::numeric AS value FROM ai_decisions WHERE $__timeFilter(timestamp) GROUP BY 1, 2 ORDER BY 1;",
+          "rawSql": "SELECT time_bucket('1 hour', timestamp) AS time, rig_id AS metric, COALESCE(SUM(ilt_duration_seconds) FILTER (WHERE is_ilt = true), 0)::numeric AS value FROM ai_decisions WHERE $__timeFilter(timestamp) GROUP BY 1, 2 ORDER BY 1;",
           "refId": "A"
         }
       ]
@@ -441,7 +441,7 @@
         "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
         "tooltip": { "mode": "multi", "sort": "none" }
       },
-      "title": "Drilling Mechanics: ROP (ft/hr) & Teale MSE (ksi)",
+      "title": "Measured ROP (ft/hr) and Teale MSE (ksi)",
       "type": "timeseries",
       "targets": [
         {
@@ -473,7 +473,7 @@
       "options": {
         "showHeader": true
       },
-      "title": "Multi-Rig Fleet Efficiency & Well Control Leaderboard",
+      "title": "Fleet: Time Outside SOP, ROP, MSE",
       "type": "table",
       "targets": [
         {
@@ -481,7 +481,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COALESCE(rig_id, 'Rig-412') AS rig_id, MAX(COALESCE(well_id, 'WL-9924')) AS well_id, COUNT(*)::int AS decisions, COUNT(*) FILTER (WHERE is_ilt = true)::int AS ilt_events, ROUND((COUNT(*) FILTER (WHERE is_ilt = true)::numeric / GREATEST(COUNT(*), 1)) * 100, 1) AS ilt_rate_pct, COALESCE(ROUND(SUM(ilt_cost_usd) FILTER (WHERE is_ilt = true), 2), 0) AS ilt_cost_usd, COALESCE(ROUND(AVG(rop_fphr) FILTER (WHERE rop_fphr > 0), 2), 0) AS avg_rop_fphr, COALESCE(ROUND(AVG(mse_psi) FILTER (WHERE mse_psi > 0), 0), 0) AS avg_mse_psi FROM ai_decisions GROUP BY COALESCE(rig_id, 'Rig-412') ORDER BY ilt_rate_pct ASC;",
+          "rawSql": "SELECT rig_id, MAX(well_id) AS well_id, COUNT(*)::int AS decisions, COUNT(*) FILTER (WHERE is_ilt = true)::int AS ilt_events, ROUND((COUNT(*) FILTER (WHERE is_ilt = true)::numeric / GREATEST(COUNT(*), 1)) * 100, 1) AS ilt_rate_pct, COALESCE(ROUND(SUM(ilt_cost_usd) FILTER (WHERE is_ilt = true), 2), 0) AS ilt_cost_usd, COALESCE(ROUND(AVG(rop_fphr) FILTER (WHERE rop_fphr > 0), 2), 0) AS avg_rop_fphr, COALESCE(ROUND(AVG(mse_psi) FILTER (WHERE mse_psi > 0), 0), 0) AS avg_mse_psi FROM ai_decisions WHERE rig_id IS NOT NULL GROUP BY rig_id ORDER BY ilt_rate_pct ASC;",
           "refId": "A"
         }
       ]
@@ -494,7 +494,7 @@
   "time": { "from": "now-1h", "to": "now" },
   "timepicker": {},
   "timezone": "browser",
-  "title": "WITSML Edge AI & Rig Telemetry Overview",
+  "title": "WITSML Edge Agent Overview",
   "uid": "witsml-edge-overview",
   "version": 4
 }

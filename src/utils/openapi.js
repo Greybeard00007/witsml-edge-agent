@@ -1,125 +1,118 @@
-/**
- * OpenAPI 3.1.0 Specification & Self-Hosted Interactive API Explorer
- */
+'use strict';
+
+/** OpenAPI 3.1 description of the agent's HTTP API, and a small HTML index of it. */
+
+const { OPERATIONS } = require('../config');
+const { version } = require('../../package.json');
+
+const ok = (description) => ({ 200: { description } });
+const key = [{ edgeKey: [] }, { bearer: [] }];
 
 function getOpenApiSpec() {
     return {
         openapi: '3.1.0',
         info: {
             title: 'WITSML Edge Agent API',
-            version: '1.6.0',
+            version,
             description:
-                'Real-time WITSML drilling telemetry ingestion, local LLM (Ollama qwen2.5:1.5b) & deterministic SOP evaluation, Invisible Lost Time (ILT) detection, drilling mechanics (ROP/MSE/Bit Wear/Stick-Slip), early kick/loss well control diagnostics, and TimescaleDB/Prometheus observability.'
+                'Rig-edge WITSML telemetry agent. Deterministic SOP rules decide ILT and raise well control flags; ' +
+                'an optional local LLM (Ollama) adds a checked plain-language narrative afterwards and never changes a decision.',
+        },
+        components: {
+            securitySchemes: {
+                edgeKey: { type: 'apiKey', in: 'header', name: 'X-Edge-Key' },
+                bearer: { type: 'http', scheme: 'bearer' },
+            },
         },
         paths: {
-            '/health': {
-                get: { summary: 'Liveness probe', responses: { '200': { description: 'Healthy status' } } }
-            },
+            '/health': { get: { summary: 'Liveness probe', responses: ok('Process is up') } },
             '/ready': {
                 get: {
-                    summary: 'Deep readiness probe (TimescaleDB, Ollama, Queue, Spool, Cloud Sync)',
-                    responses: { '200': { description: 'Readiness payload' } }
-                }
+                    summary: 'Readiness: 200 when decisions can be stored (DB up), 503 otherwise. Reports Ollama separately.',
+                    responses: { 200: { description: 'Ready' }, 503: { description: 'Database unavailable' } },
+                },
             },
-            '/metrics': {
-                get: { summary: 'Prometheus scrape endpoint', responses: { '200': { description: 'Prometheus text format' } } }
-            },
+            '/metrics': { get: { summary: 'Prometheus metrics', responses: ok('Prometheus text format') } },
             '/api/v1/telemetry': {
                 post: {
-                    summary: 'Ingest schema-validated WITSML JSON telemetry window',
+                    summary: 'Ingest a JSON telemetry window (oilfield units)',
+                    description: `active_operation is one of: ${OPERATIONS.join(', ')}. Windows may span at most 1 h.`,
+                    security: key,
                     responses: {
-                        '202': { description: 'Accepted for asynchronous AI analysis' },
-                        '400': { description: 'Zod schema validation error' },
-                        '401': { description: 'Missing or invalid X-Edge-Key' }
-                    }
-                }
+                        202: { description: 'Assessed and stored; narration queued' },
+                        400: { description: 'Validation error with issue list' },
+                        401: { description: 'Missing or invalid API key' },
+                        429: { description: 'Rate limited' },
+                    },
+                },
             },
             '/api/v1/witsml/xml': {
                 post: {
-                    summary: 'Ingest native WITSML v1.4.1.1 / v2.0 <log> XML payload',
-                    responses: {
-                        '202': { description: 'Parsed and accepted for AI analysis' },
-                        '400': { description: 'Malformed WITSML XML' }
-                    }
-                }
+                    summary: 'Ingest a WITSML 1.4.1.1 <logs> document. Query: rig_id, active_operation (required).',
+                    description: 'Curve units are read from unitList / logCurveInfo and converted. WITSML 2.0 is not supported.',
+                    security: key,
+                    responses: { 202: { description: 'Assessed and stored' }, 400: { description: 'Unsupported or malformed log' } },
+                },
             },
+            '/api/witsml': { post: { summary: 'Alias of /api/v1/telemetry', security: key, responses: ok('See /api/v1/telemetry') } },
             '/api/sops': {
-                get: { summary: 'Get active SOP thresholds (global or ?rig_id=)' },
-                post: { summary: 'Update global or per-rig SOP thresholds and spread rate' }
+                get: { summary: 'Effective SOP profile (default, or ?rig_id=)', responses: ok('SOP profile') },
+                post: {
+                    summary: 'Update the default or a rig SOP profile (validated ranges)',
+                    security: key,
+                    responses: ok('Updated profile'),
+                },
             },
-            '/api/sops/profiles': {
-                get: { summary: 'List all global and per-rig SOP profiles' }
-            },
-            '/api/decisions': {
-                get: { summary: 'Query recent AI decisions (?limit=&rig_id=&well_id=&is_ilt=)' }
-            },
-            '/api/decisions/export': {
-                get: { summary: 'Download shift Daily Drilling Report (DDR) in CSV (?format=csv) or JSON (?format=json)' }
-            },
-            '/api/batches': {
-                get: { summary: 'Query recent raw WITSML telemetry batches' }
-            },
-            '/api/alerts': {
-                get: { summary: 'List recent ILT and Well Control alert events' }
-            },
-            '/api/stats': {
-                get: { summary: 'Aggregated KPI summary (ILT count, cost, ROP, MSE, Bit Wear, Stick-Slip, Queue, Spool)' }
-            },
-            '/api/stats/hourly': {
-                get: { summary: 'TimescaleDB time_bucket("1 hour") ILT rollup' }
-            },
-            '/api/fleet/leaderboard': {
-                get: { summary: 'Multi-rig efficiency and well control benchmark leaderboard' }
-            },
-            '/api/cloud-sync/status': {
-                get: { summary: 'Get Rig-to-Cloud batch replication status and checkpoint' }
-            },
+            '/api/sops/profiles': { get: { summary: 'Default and per-rig SOP profiles', responses: ok('Profiles') } },
+            '/api/decisions': { get: { summary: 'Recent decisions (?limit=&rig_id=&well_id=&is_ilt=)', responses: ok('Decisions') } },
+            '/api/decisions/export': { get: { summary: 'Decisions as CSV (default) or JSON (?format=json)', responses: ok('File') } },
+            '/api/batches': { get: { summary: 'Recent raw telemetry windows', responses: ok('Batches') } },
+            '/api/alerts': { get: { summary: 'Recent ILT and well control alerts (in memory, last 50)', responses: ok('Alerts') } },
+            '/api/stats': { get: { summary: 'KPI summary, narration and spool status', responses: ok('Stats') } },
+            '/api/stats/hourly': { get: { summary: 'Hourly ILT rollup (?hours=24)', responses: ok('Buckets') } },
+            '/api/fleet/leaderboard': { get: { summary: 'Per-rig ILT rate, ROP, MSE and well control flags', responses: ok('Rigs') } },
+            '/api/cloud-sync/status': { get: { summary: 'Cloud replication checkpoint and status', responses: ok('Status') } },
             '/api/cloud-sync/trigger': {
-                post: { summary: 'Trigger immediate Rig-to-Cloud batch sync' }
+                post: { summary: 'Replicate decisions newer than the checkpoint', security: key, responses: ok('Result') },
             },
-            '/api/stream': {
-                get: { summary: 'Server-Sent Events (SSE) real-time assessment stream' }
-            }
-        }
+            '/api/stream': { get: { summary: 'Server-sent events: `assessment` and `narration`', responses: ok('text/event-stream') } },
+        },
     };
 }
+
+const escapeHtml = (s) =>
+    String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 function renderApiDocsHtml() {
     const spec = getOpenApiSpec();
     const rows = Object.entries(spec.paths)
-        .flatMap(([pathKey, methods]) =>
+        .flatMap(([p, methods]) =>
             Object.entries(methods).map(
                 ([method, meta]) =>
-                    `<tr><td><span class="method ${method}">${method.toUpperCase()}</span></td><td><code>${pathKey}</code></td><td>${meta.summary || ''}</td></tr>`
+                    `<tr><td><span class="method ${method}">${method.toUpperCase()}</span></td><td><code>${escapeHtml(p)}</code></td>` +
+                    `<td>${escapeHtml(meta.summary)}${meta.security ? ' <em>(API key)</em>' : ''}</td></tr>`
             )
         )
         .join('');
-
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>${spec.info.title} — OpenAPI 3.1 Docs</title>
+  <title>${escapeHtml(spec.info.title)}</title>
   <style>
     body { background: #0f172a; color: #e2e8f0; font-family: monospace; padding: 28px; margin: 0; }
-    h1 { color: #38bdf8; margin-top: 0; }
-    a { color: #38bdf8; }
-    table { width: 100%; border-collapse: collapse; margin-top: 18px; background: #1e293b; border-radius: 8px; overflow: hidden; }
+    h1 { color: #38bdf8; margin-top: 0; } a { color: #38bdf8; }
+    table { width: 100%; border-collapse: collapse; margin-top: 18px; background: #1e293b; }
     th, td { padding: 10px 14px; border-bottom: 1px solid #334155; text-align: left; }
-    th { color: #94a3b8; text-transform: uppercase; font-size: 11px; }
     .method { padding: 3px 8px; border-radius: 4px; font-weight: bold; font-size: 11px; }
-    .method.get { background: #0284c7; color: #fff; }
-    .method.post { background: #10b981; color: #0f172a; }
+    .method.get { background: #0284c7; color: #fff; } .method.post { background: #10b981; color: #0f172a; }
   </style>
 </head>
 <body>
-  <h1>${spec.info.title} (v${spec.info.version})</h1>
-  <p>${spec.info.description}</p>
-  <p><a href="/openapi.json">Raw OpenAPI 3.1 JSON (/openapi.json)</a> | <a href="/">Back to Rig Console</a></p>
-  <table>
-    <thead><tr><th>Method</th><th>Endpoint</th><th>Description</th></tr></thead>
-    <tbody>${rows}</tbody>
-  </table>
+  <h1>${escapeHtml(spec.info.title)} (v${escapeHtml(spec.info.version)})</h1>
+  <p>${escapeHtml(spec.info.description)}</p>
+  <p><a href="/openapi.json">OpenAPI JSON</a> | <a href="/">Dashboard</a></p>
+  <table><thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead><tbody>${rows}</tbody></table>
 </body>
 </html>`;
 }

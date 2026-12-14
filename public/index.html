@@ -1,421 +1,696 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Rig-412 Edge AI Dashboard</title>
-    <style>
-        * { box-sizing: border-box; }
-        body { background: #0f172a; color: #38bdf8; font-family: monospace; padding: 20px; margin: 0; }
-        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 12px; }
-        .header-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-        .header h2 { margin: 0; }
-        .badge { font-size: 11px; padding: 4px 8px; border-radius: 999px; background: #1e293b; border: 1px solid #475569; color: #94a3b8; }
-        .badge.online { border-color: #10b981; color: #10b981; }
-        .badge.offline { border-color: #f59e0b; color: #f59e0b; }
-        .header-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-        .btn-action { background: #1e293b; color: #38bdf8; border: 1px solid #38bdf8; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-family: monospace; font-weight: bold; text-decoration: none; width: auto; font-size: 12px; }
-        .btn-action:hover { background: #0284c7; color: #fff; }
-        .btn-warn { border-color: #f59e0b; color: #f59e0b; }
-        .btn-warn:hover { background: #d97706; color: #fff; }
-        .btn-danger { border-color: #ef4444; color: #ef4444; }
-        .btn-danger:hover { background: #dc2626; color: #fff; }
-        .btn-export { border-color: #10b981; color: #10b981; }
-        .btn-export:hover { background: #059669; color: #fff; }
-        .kpi-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-bottom: 14px; }
-        .kpi-card { background: #1e293b; border: 1px solid #334155; padding: 12px; border-radius: 8px; text-align: center; }
-        .kpi-label { color: #94a3b8; font-size: 11px; margin-bottom: 4px; text-transform: uppercase; }
-        .kpi-value { font-size: 22px; font-weight: bold; color: #f8fafc; }
-        .kpi-value.ilt { color: #ef4444; }
-        .kpi-value.ok { color: #10b981; }
-        .kpi-value.cost { color: #f59e0b; }
-        .edr-strip { display: grid; grid-template-columns: repeat(9, 1fr); gap: 10px; margin-bottom: 18px; background: #0b1120; border: 1px solid #1e293b; padding: 10px 14px; border-radius: 8px; }
-        .edr-cell { text-align: center; }
-        .edr-name { font-size: 10px; color: #64748b; text-transform: uppercase; }
-        .edr-val { font-size: 14px; color: #38bdf8; font-weight: bold; margin-top: 2px; }
-        .grid { display: grid; grid-template-columns: 1fr 2fr; gap: 20px; }
-        .panel { background: #1e293b; border: 1px solid #334155; padding: 20px; border-radius: 8px; }
-        .panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-        .panel-header h3 { margin: 0; }
-        .filter-group { display: flex; gap: 6px; }
-        .btn-filter { background: #0f172a; color: #94a3b8; border: 1px solid #334155; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-family: monospace; font-size: 11px; }
-        .btn-filter.active { background: #0284c7; color: #fff; border-color: #38bdf8; }
-        input, select { background: #0f172a; color: #10b981; border: 1px solid #475569; padding: 8px; width: 100%; margin-bottom: 12px; font-family: monospace; }
-        button.primary { background: #0284c7; color: white; border: none; padding: 10px 15px; cursor: pointer; font-weight: bold; width: 100%; border-radius: 4px; font-family: monospace; }
-        button.primary:hover { background: #0369a1; }
-        #live-feed { height: 420px; overflow-y: auto; background: #000; padding: 15px; border-radius: 4px; border: 1px solid #334155; }
-        .log-normal { color: #10b981; margin-bottom: 8px; }
-        .log-ilt { color: #ef4444; font-weight: bold; margin-bottom: 8px; }
-        .fleet-panel { margin-top: 20px; }
-        table.fleet-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-        table.fleet-table th, table.fleet-table td { padding: 8px 10px; border-bottom: 1px solid #334155; text-align: left; }
-        table.fleet-table th { color: #94a3b8; text-transform: uppercase; font-size: 11px; }
-    </style>
-</head>
-<body>
-    <div class="header">
-        <div class="header-left">
-            <h2>WITSML Edge AI | Rig-412</h2>
-            <span class="badge" id="badge-db">TimescaleDB: checking...</span>
-            <span class="badge" id="badge-ollama">Ollama: checking...</span>
-        </div>
-        <div class="header-actions">
-            <button class="btn-action" onclick="simulateWindow('drilling')">+ Normal Drilling</button>
-            <button class="btn-action btn-danger" onclick="simulateWindow('dysfunction')">+ Dysfunction ILT</button>
-            <button class="btn-action btn-warn" onclick="simulateWindow('connection')">+ Connection ILT</button>
-            <button class="btn-action btn-danger" onclick="simulateWindow('kick')">+ Kick Warning</button>
-            <button class="btn-action" onclick="simulateWitsmlXml()">+ WITSML XML</button>
-            <a class="btn-action btn-export" href="/api/decisions/export?format=csv">Export DDR CSV</a>
-            <a class="btn-action" href="/api/docs">API Docs</a>
-            <a class="btn-action" id="grafana-link" target="_blank" rel="noopener">Open Grafana (:3001)</a>
-        </div>
-    </div>
-
-    <div class="kpi-row">
-        <div class="kpi-card">
-            <div class="kpi-label">Telemetry Batches</div>
-            <div class="kpi-value" id="kpi-batches">0</div>
-        </div>
-        <div class="kpi-card">
-            <div class="kpi-label">AI Decisions</div>
-            <div class="kpi-value ok" id="kpi-decisions">0</div>
-        </div>
-        <div class="kpi-card">
-            <div class="kpi-label">ILT Events Detected</div>
-            <div class="kpi-value ilt" id="kpi-ilt">0</div>
-        </div>
-        <div class="kpi-card">
-            <div class="kpi-label">Cumulative ILT Lost Time</div>
-            <div class="kpi-value ilt" id="kpi-ilt-sec">0s</div>
-        </div>
-        <div class="kpi-card">
-            <div class="kpi-label">Estimated ILT Cost</div>
-            <div class="kpi-value cost" id="kpi-ilt-cost">$0.00</div>
-        </div>
-        <div class="kpi-card">
-            <div class="kpi-label">AI Inference Queue</div>
-            <div class="kpi-value" id="kpi-queue">0</div>
-        </div>
-    </div>
-
-    <div class="edr-strip">
-        <div class="edr-cell"><div class="edr-name">Active Op</div><div class="edr-val" id="edr-op">--</div></div>
-        <div class="edr-cell"><div class="edr-name">Hole Depth</div><div class="edr-val" id="edr-depth">-- ft</div></div>
-        <div class="edr-cell"><div class="edr-name">ROP</div><div class="edr-val" id="edr-rop">-- ft/hr</div></div>
-        <div class="edr-cell"><div class="edr-name">MSE</div><div class="edr-val" id="edr-mse">-- ksi</div></div>
-        <div class="edr-cell"><div class="edr-name">WOB</div><div class="edr-val" id="edr-wob">-- klbs</div></div>
-        <div class="edr-cell"><div class="edr-name">RPM</div><div class="edr-val" id="edr-rpm">--</div></div>
-        <div class="edr-cell"><div class="edr-name">Flow In</div><div class="edr-val" id="edr-flow">-- gpm</div></div>
-        <div class="edr-cell"><div class="edr-name">SPP</div><div class="edr-val" id="edr-spp">-- psi</div></div>
-        <div class="edr-cell"><div class="edr-name">Hook Load</div><div class="edr-val" id="edr-hook">-- klbs</div></div>
-    </div>
-
-    <div class="grid">
-        <div class="panel">
-            <h3>SOP & Spread Cost Settings</h3>
-            <label>Rig Profile:</label>
-            <select id="sop-rig" onchange="loadSopForRig()">
-                <option value="">Default (All Rigs)</option>
-                <option value="Rig-412">Rig-412</option>
-                <option value="Rig-501">Rig-501</option>
-            </select>
-            <label>Minimum WOB (klbs):</label>
-            <input type="number" id="wob">
-            <label>Minimum RPM:</label>
-            <input type="number" id="rpm">
-            <label>Minimum Flow (gpm):</label>
-            <input type="number" id="flow">
-            <label>Max Connection Time (s):</label>
-            <input type="number" id="conn">
-            <label>Rig Spread Rate ($ USD/day):</label>
-            <input type="number" id="dayrate">
-            <button class="primary" onclick="saveSOP()">Deploy SOPs to Edge Model</button>
-        </div>
-        <div class="panel">
-            <div class="panel-header">
-                <h3>Live Qwen 1.5B Telemetry Stream</h3>
-                <div class="filter-group">
-                    <button class="btn-filter active" id="filter-all" onclick="setFilter('all')">All Decisions</button>
-                    <button class="btn-filter" id="filter-ilt" onclick="setFilter('ilt')">ILT Only</button>
-                </div>
+    <head>
+        <meta charset="UTF-8" />
+        <title>WITSML Edge Agent</title>
+        <style>
+            * {
+                box-sizing: border-box;
+            }
+            body {
+                background: #0f172a;
+                color: #38bdf8;
+                font-family: monospace;
+                padding: 20px;
+                margin: 0;
+            }
+            .header {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-bottom: 14px;
+                flex-wrap: wrap;
+                gap: 12px;
+            }
+            .header-left {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                flex-wrap: wrap;
+            }
+            .header h2 {
+                margin: 0;
+            }
+            .badge {
+                font-size: 11px;
+                padding: 4px 8px;
+                border-radius: 999px;
+                background: #1e293b;
+                border: 1px solid #475569;
+                color: #94a3b8;
+            }
+            .badge.online {
+                border-color: #10b981;
+                color: #10b981;
+            }
+            .badge.offline {
+                border-color: #f59e0b;
+                color: #f59e0b;
+            }
+            .header-actions {
+                display: flex;
+                gap: 8px;
+                align-items: center;
+                flex-wrap: wrap;
+            }
+            .btn-action {
+                background: #1e293b;
+                color: #38bdf8;
+                border: 1px solid #38bdf8;
+                padding: 8px 12px;
+                border-radius: 4px;
+                cursor: pointer;
+                font-family: monospace;
+                font-weight: bold;
+                text-decoration: none;
+                width: auto;
+                font-size: 12px;
+            }
+            .btn-action:hover {
+                background: #0284c7;
+                color: #fff;
+            }
+            .btn-warn {
+                border-color: #f59e0b;
+                color: #f59e0b;
+            }
+            .btn-warn:hover {
+                background: #d97706;
+                color: #fff;
+            }
+            .btn-danger {
+                border-color: #ef4444;
+                color: #ef4444;
+            }
+            .btn-danger:hover {
+                background: #dc2626;
+                color: #fff;
+            }
+            .btn-export {
+                border-color: #10b981;
+                color: #10b981;
+            }
+            .btn-export:hover {
+                background: #059669;
+                color: #fff;
+            }
+            .kpi-row {
+                display: grid;
+                grid-template-columns: repeat(6, 1fr);
+                gap: 12px;
+                margin-bottom: 14px;
+            }
+            .kpi-card {
+                background: #1e293b;
+                border: 1px solid #334155;
+                padding: 12px;
+                border-radius: 8px;
+                text-align: center;
+            }
+            .kpi-label {
+                color: #94a3b8;
+                font-size: 11px;
+                margin-bottom: 4px;
+                text-transform: uppercase;
+            }
+            .kpi-value {
+                font-size: 22px;
+                font-weight: bold;
+                color: #f8fafc;
+            }
+            .kpi-value.ilt {
+                color: #ef4444;
+            }
+            .kpi-value.ok {
+                color: #10b981;
+            }
+            .kpi-value.cost {
+                color: #f59e0b;
+            }
+            .edr-strip {
+                display: grid;
+                grid-template-columns: repeat(9, 1fr);
+                gap: 10px;
+                margin-bottom: 18px;
+                background: #0b1120;
+                border: 1px solid #1e293b;
+                padding: 10px 14px;
+                border-radius: 8px;
+            }
+            .edr-cell {
+                text-align: center;
+            }
+            .edr-name {
+                font-size: 10px;
+                color: #64748b;
+                text-transform: uppercase;
+            }
+            .edr-val {
+                font-size: 14px;
+                color: #38bdf8;
+                font-weight: bold;
+                margin-top: 2px;
+            }
+            .grid {
+                display: grid;
+                grid-template-columns: 1fr 2fr;
+                gap: 20px;
+            }
+            .panel {
+                background: #1e293b;
+                border: 1px solid #334155;
+                padding: 20px;
+                border-radius: 8px;
+            }
+            .panel-header {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-bottom: 12px;
+            }
+            .panel-header h3 {
+                margin: 0;
+            }
+            .filter-group {
+                display: flex;
+                gap: 6px;
+            }
+            .btn-filter {
+                background: #0f172a;
+                color: #94a3b8;
+                border: 1px solid #334155;
+                padding: 4px 10px;
+                border-radius: 4px;
+                cursor: pointer;
+                font-family: monospace;
+                font-size: 11px;
+            }
+            .btn-filter.active {
+                background: #0284c7;
+                color: #fff;
+                border-color: #38bdf8;
+            }
+            input,
+            select {
+                background: #0f172a;
+                color: #10b981;
+                border: 1px solid #475569;
+                padding: 8px;
+                width: 100%;
+                margin-bottom: 12px;
+                font-family: monospace;
+            }
+            button.primary {
+                background: #0284c7;
+                color: white;
+                border: none;
+                padding: 10px 15px;
+                cursor: pointer;
+                font-weight: bold;
+                width: 100%;
+                border-radius: 4px;
+                font-family: monospace;
+            }
+            button.primary:hover {
+                background: #0369a1;
+            }
+            #live-feed {
+                height: 420px;
+                overflow-y: auto;
+                background: #000;
+                padding: 15px;
+                border-radius: 4px;
+                border: 1px solid #334155;
+            }
+            .log-normal {
+                color: #10b981;
+                margin-bottom: 8px;
+            }
+            .log-ilt {
+                color: #ef4444;
+                font-weight: bold;
+                margin-bottom: 8px;
+            }
+            .fleet-panel {
+                margin-top: 20px;
+            }
+            table.fleet-table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 12px;
+            }
+            table.fleet-table th,
+            table.fleet-table td {
+                padding: 8px 10px;
+                border-bottom: 1px solid #334155;
+                text-align: left;
+            }
+            table.fleet-table th {
+                color: #94a3b8;
+                text-transform: uppercase;
+                font-size: 11px;
+            }
+            .rules-line {
+                color: #cbd5e1;
+                font-weight: normal;
+                margin-left: 12px;
+            }
+            .narrative-line {
+                color: #a78bfa;
+                font-weight: normal;
+                margin-left: 12px;
+                font-style: italic;
+            }
+            .placeholder {
+                color: #64748b;
+            }
+            .sop-msg {
+                margin-top: 8px;
+                color: #f59e0b;
+                min-height: 1em;
+            }
+        </style>
+    </head>
+    <body>
+        <div class="header">
+            <div class="header-left">
+                <h2>WITSML Edge Agent</h2>
+                <span class="badge" id="badge-db">TimescaleDB: checking...</span>
+                <span class="badge" id="badge-ollama">Narration: checking...</span>
+                <span class="badge" id="badge-auth">Auth: checking...</span>
             </div>
-            <div id="live-feed">Waiting for WITSML telemetry...</div>
+            <div class="header-actions">
+                <button class="btn-action" data-sim="drilling">+ Drilling in SOP</button>
+                <button class="btn-action btn-danger" data-sim="below_sop">+ Drilling below SOP</button>
+                <button class="btn-action btn-warn" data-sim="slow_connection">+ Slow connection</button>
+                <button class="btn-action btn-danger" data-sim="kick">+ Kick indicators</button>
+                <button class="btn-action" id="sim-xml">+ WITSML 1.4.1.1 XML</button>
+                <a class="btn-action btn-export" href="/api/decisions/export?format=csv">Export CSV</a>
+                <a class="btn-action" href="/api/docs">API Docs</a>
+                <a class="btn-action" id="grafana-link" target="_blank" rel="noopener">Grafana (:3001)</a>
+            </div>
         </div>
-    </div>
 
-    <div class="panel fleet-panel">
-        <div class="panel-header">
-            <h3>Multi-Rig Fleet Efficiency & Well Control Leaderboard</h3>
+        <div class="kpi-row">
+            <div class="kpi-card">
+                <div class="kpi-label">Telemetry Windows</div>
+                <div class="kpi-value" id="kpi-batches">0</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Decisions</div>
+                <div class="kpi-value ok" id="kpi-decisions">0</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Outside SOP</div>
+                <div class="kpi-value ilt" id="kpi-ilt">0</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Time Outside SOP</div>
+                <div class="kpi-value ilt" id="kpi-ilt-sec">0 s</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Estimated Cost</div>
+                <div class="kpi-value cost" id="kpi-ilt-cost">$0.00</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Narration Queue</div>
+                <div class="kpi-value" id="kpi-queue">0</div>
+            </div>
         </div>
-        <table class="fleet-table">
-            <thead>
-                <tr>
-                    <th>Rig ID</th>
-                    <th>Well ID</th>
-                    <th>Decisions</th>
-                    <th>ILT Events</th>
-                    <th>ILT Rate</th>
-                    <th>Lost Time</th>
-                    <th>ILT Cost ($ USD)</th>
-                    <th>Avg ROP (ft/hr)</th>
-                    <th>Avg MSE (ksi)</th>
-                    <th>Well Control Alerts</th>
-                </tr>
-            </thead>
-            <tbody id="fleet-tbody">
-                <tr><td colspan="10">Loading fleet telemetry...</td></tr>
-            </tbody>
-        </table>
-    </div>
 
-    <script>
-        let currentFilter = 'all';
+        <div class="edr-strip">
+            <div class="edr-cell">
+                <div class="edr-name">Active Op</div>
+                <div class="edr-val" id="edr-op">—</div>
+            </div>
+            <div class="edr-cell">
+                <div class="edr-name">Hole Depth</div>
+                <div class="edr-val" id="edr-depth">—</div>
+            </div>
+            <div class="edr-cell">
+                <div class="edr-name">Avg ROP</div>
+                <div class="edr-val" id="edr-rop">—</div>
+            </div>
+            <div class="edr-cell">
+                <div class="edr-name">Avg MSE</div>
+                <div class="edr-val" id="edr-mse">—</div>
+            </div>
+            <div class="edr-cell">
+                <div class="edr-name">WOB</div>
+                <div class="edr-val" id="edr-wob">—</div>
+            </div>
+            <div class="edr-cell">
+                <div class="edr-name">RPM</div>
+                <div class="edr-val" id="edr-rpm">—</div>
+            </div>
+            <div class="edr-cell">
+                <div class="edr-name">Flow In</div>
+                <div class="edr-val" id="edr-flow">—</div>
+            </div>
+            <div class="edr-cell">
+                <div class="edr-name">SPP</div>
+                <div class="edr-val" id="edr-spp">—</div>
+            </div>
+            <div class="edr-cell">
+                <div class="edr-name">Hook Load</div>
+                <div class="edr-val" id="edr-hook">—</div>
+            </div>
+        </div>
 
-        document.getElementById('grafana-link').href =
-            `${window.location.protocol}//${window.location.hostname}:3001/d/witsml-edge-overview/witsml-edge-ai-and-rig-telemetry-overview`;
+        <div class="grid">
+            <div class="panel">
+                <h3>SOP Profile</h3>
+                <label for="api-key">API key (needed for writes when EDGE_API_KEY is set; kept for this tab only):</label>
+                <input type="password" id="api-key" autocomplete="off" />
+                <label for="sop-rig">Rig profile:</label>
+                <select id="sop-rig">
+                    <option value="">Default (all rigs)</option>
+                    <option value="Rig-1">Rig-1</option>
+                    <option value="Rig-2">Rig-2</option>
+                </select>
+                <label for="wob">Minimum WOB (klbs):</label><input type="number" id="wob" step="any" /> <label for="rpm">Minimum RPM:</label
+                ><input type="number" id="rpm" step="any" /> <label for="flow">Minimum flow (gpm):</label
+                ><input type="number" id="flow" step="any" /> <label for="conn">Max connection time (s):</label
+                ><input type="number" id="conn" step="1" /> <label for="dayrate">Rig spread rate (USD/day):</label
+                ><input type="number" id="dayrate" step="any" /> <label for="tripspeed">Max trip speed (ft/min):</label
+                ><input type="number" id="tripspeed" step="any" /> <label for="pitalarm">Pit gain/loss alarm (bbl):</label
+                ><input type="number" id="pitalarm" step="any" />
+                <button class="primary" id="save-sop">Save SOP profile</button>
+                <div id="sop-msg" class="sop-msg"></div>
+            </div>
+            <div class="panel">
+                <div class="panel-header">
+                    <h3>Decisions (rules) and narratives (LLM)</h3>
+                    <div class="filter-group">
+                        <button class="btn-filter active" id="filter-all">All</button>
+                        <button class="btn-filter" id="filter-ilt">Outside SOP only</button>
+                    </div>
+                </div>
+                <div id="live-feed"><div class="placeholder">Waiting for telemetry...</div></div>
+            </div>
+        </div>
 
-        function loadSopForRig() {
-            const rigId = document.getElementById('sop-rig').value;
-            const url = rigId ? `/api/sops?rig_id=${encodeURIComponent(rigId)}` : '/api/sops';
-            fetch(url).then(res => res.json()).then(data => {
-                document.getElementById('wob').value = data.min_wob;
-                document.getElementById('rpm').value = data.min_rpm;
-                document.getElementById('flow').value = data.min_flow;
-                document.getElementById('conn').value = data.max_conn_time;
-                document.getElementById('dayrate').value = data.rig_day_rate_usd ?? 72000;
-            });
-        }
-        loadSopForRig();
+        <div class="panel fleet-panel">
+            <div class="panel-header"><h3>Fleet: time outside SOP and well control flags</h3></div>
+            <table class="fleet-table">
+                <thead>
+                    <tr>
+                        <th>Rig</th>
+                        <th>Well</th>
+                        <th>Decisions</th>
+                        <th>Outside SOP</th>
+                        <th>Rate</th>
+                        <th>Time</th>
+                        <th>Cost (USD)</th>
+                        <th>Avg ROP (ft/hr)</th>
+                        <th>Avg MSE (ksi)</th>
+                        <th>Kick / loss flags</th>
+                    </tr>
+                </thead>
+                <tbody id="fleet-tbody">
+                    <tr>
+                        <td colspan="10">Loading...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
 
-        function refreshReadiness() {
-            fetch('/ready')
-                .then(res => res.json())
-                .then(r => {
-                    const dbEl = document.getElementById('badge-db');
-                    dbEl.textContent = r.timescaledb?.ok
-                        ? `TimescaleDB: Online (${r.timescaledb.latency_ms}ms)`
-                        : 'TimescaleDB: Offline';
-                    dbEl.className = `badge ${r.timescaledb?.ok ? 'online' : 'offline'}`;
+        <script>
+            'use strict';
+            // Everything from the server is rendered with textContent, never innerHTML.
+            const $ = (id) => document.getElementById(id);
+            let currentFilter = 'all';
+            const entries = new Map(); // decision id -> narrative element
 
-                    const olEl = document.getElementById('badge-ollama');
-                    olEl.textContent = r.ollama?.ok
-                        ? `Ollama (${r.ollama.model}): Online`
-                        : `Ollama (${r.ollama?.model || 'qwen2.5:1.5b'}): Failover Active`;
-                    olEl.className = `badge ${r.ollama?.ok ? 'online' : 'offline'}`;
-                })
-                .catch(() => {});
-        }
+            $('grafana-link').href = `${location.protocol}//${location.hostname}:3001/d/witsml-edge-overview`;
+            $('api-key').value = sessionStorage.getItem('edgeKey') || '';
+            $('api-key').addEventListener('input', (e) => sessionStorage.setItem('edgeKey', e.target.value));
 
-        function refreshLatestBatch() {
-            fetch('/api/batches?limit=1')
-                .then(res => res.json())
-                .then(({ batches }) => {
-                    const latest = batches?.[0]?.payload;
-                    const pt = latest?.telemetry?.[latest.telemetry.length - 1];
-                    if (!pt) return;
-                    document.getElementById('edr-op').textContent = (latest.metadata?.active_operation || '--').toUpperCase();
-                    document.getElementById('edr-depth').textContent = `${pt.hole_depth_ft} ft`;
-                    document.getElementById('edr-wob').textContent = `${pt.wob_klbs} klbs`;
-                    document.getElementById('edr-rpm').textContent = `${pt.rpm}`;
-                    document.getElementById('edr-flow').textContent = `${pt.flow_in_gpm} gpm`;
-                    document.getElementById('edr-spp').textContent = `${pt.spp_psi} psi`;
-                    document.getElementById('edr-hook').textContent = `${pt.hook_load_klbs} klbs`;
-                })
-                .catch(() => {});
-        }
+            const fmt = (v, unit, digits = 1) =>
+                v === null || v === undefined ? '—' : `${Number(v).toFixed(digits)}${unit ? ' ' + unit : ''}`;
 
-        function refreshStats() {
-            fetch('/api/stats')
-                .then(res => res.json())
-                .then(stats => {
-                    document.getElementById('kpi-batches').textContent = stats.total_batches ?? 0;
-                    document.getElementById('kpi-decisions').textContent = stats.total_decisions ?? 0;
-                    document.getElementById('kpi-ilt').textContent = stats.ilt_count ?? 0;
-                    document.getElementById('kpi-ilt-sec').textContent = `${stats.total_ilt_seconds ?? 0}s`;
-                    document.getElementById('kpi-ilt-cost').textContent = `$${Number(stats.total_ilt_cost_usd ?? 0).toFixed(2)}`;
-                    document.getElementById('kpi-queue').textContent = stats.queue?.total_pending ?? 0;
-                    if (stats.avg_rop_fphr) {
-                        document.getElementById('edr-rop').textContent = `${stats.avg_rop_fphr} ft/hr`;
-                    }
-                    if (stats.avg_mse_psi) {
-                        document.getElementById('edr-mse').textContent = `${(stats.avg_mse_psi / 1000).toFixed(1)} ksi`;
-                    }
-                })
-                .catch(() => {});
-            refreshLatestBatch();
-            refreshFleet();
-        }
-
-        function refreshFleet() {
-            fetch('/api/fleet/leaderboard')
-                .then(res => res.json())
-                .then(({ rigs }) => {
-                    const tbody = document.getElementById('fleet-tbody');
-                    if (!Array.isArray(rigs) || rigs.length === 0) {
-                        tbody.innerHTML = '<tr><td colspan="10">No rig decisions recorded yet.</td></tr>';
-                        return;
-                    }
-                    tbody.innerHTML = rigs.map(r => `
-                        <tr>
-                            <td><strong>${r.rig_id}</strong></td>
-                            <td>${r.well_id}</td>
-                            <td>${r.total_decisions}</td>
-                            <td style="color:${r.ilt_events > 0 ? '#ef4444' : '#10b981'}">${r.ilt_events}</td>
-                            <td>${r.ilt_rate_pct}%</td>
-                            <td>${r.total_ilt_seconds}s</td>
-                            <td style="color:#f59e0b">$${Number(r.total_ilt_cost_usd || 0).toFixed(2)}</td>
-                            <td>${r.avg_rop_fphr} ft/hr</td>
-                            <td>${((r.avg_mse_psi || 0) / 1000).toFixed(1)} ksi</td>
-                            <td style="color:${r.well_control_incidents > 0 ? '#ef4444' : '#10b981'}">${r.well_control_incidents}</td>
-                        </tr>
-                    `).join('');
-                })
-                .catch(() => {});
-        }
-
-        function saveSOP() {
-            const rigId = document.getElementById('sop-rig').value;
-            fetch('/api/sops', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    rig_id: rigId || undefined,
-                    min_wob: Number(document.getElementById('wob').value),
-                    min_rpm: Number(document.getElementById('rpm').value),
-                    min_flow: Number(document.getElementById('flow').value),
-                    max_conn_time: Number(document.getElementById('conn').value),
-                    rig_day_rate_usd: Number(document.getElementById('dayrate').value)
-                })
-            }).then(() => alert(`SOPs deployed for ${rigId || 'Default (All Rigs)'}!`));
-        }
-
-        function simulateWitsmlXml() {
-            const now = new Date().toISOString();
-            const xml = `<logs xmlns="http://www.witsml.org/schemas/1series" version="1.4.1.1">
-  <log uidWell="WL-9924" uidWellbore="Rig-412">
-    <nameWell>WL-9924</nameWell>
-    <nameWellbore>Rig-412</nameWellbore>
-    <activeOperation>drilling</activeOperation>
-    <logData>
-      <mnemonicList>TIME,DEPT,DBTM,BPOS,HKLD,WOB,SPPA,MFIA,RPM</mnemonicList>
-      <data>${now},10120,10120,55,242,19.5,2890,415,128</data>
-    </logData>
-  </log>
-</logs>`;
-            fetch('/api/v1/witsml/xml', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/xml' },
-                body: xml
-            }).then(() => refreshStats());
-        }
-
-        function simulateWindow(mode) {
-            const start = Date.now();
-            let activeOp = 'drilling';
-            let points = [{ depth: 10045, wob: 18, rpm: 122, flow: 405, spp: 2850, block_pos: 65 }];
-
-            if (mode === 'dysfunction') {
-                activeOp = 'drilling';
-                points = [{ depth: 10050, wob: 2, rpm: 12, flow: 85, spp: 1900, block_pos: 62 }];
-            } else if (mode === 'connection') {
-                activeOp = 'connection';
-                points = [
-                    { depth: 10060, wob: 0, rpm: 0, flow: 0, spp: 0, block_pos: 10 },
-                    { depth: 10060, wob: 0, rpm: 0, flow: 0, spp: 0, block_pos: 10 },
-                    { depth: 10060, wob: 0, rpm: 0, flow: 0, spp: 0, block_pos: 10 }
-                ];
-            } else if (mode === 'kick') {
-                activeOp = 'drilling';
-                points = [
-                    { depth: 10075, wob: 18, rpm: 120, flow: 400, flow_out: 465, pit_gain: 8.5, gas: 650, spp: 2680, block_pos: 50 }
-                ];
+            function el(tag, text, className) {
+                const node = document.createElement(tag);
+                if (text !== undefined) node.textContent = text;
+                if (className) node.className = className;
+                return node;
             }
 
-            const payload = {
-                metadata: {
-                    well_id: 'WL-9924',
-                    rig_id: document.getElementById('sop-rig').value || 'Rig-412',
-                    window_start: new Date(start).toISOString(),
-                    window_end: new Date(start + 5 * 60000).toISOString(),
-                    interval_seconds: 10,
-                    active_operation: activeOp
-                },
-                telemetry: points.map((pt, i) => ({
-                    timestamp: new Date(start + i * 10000).toISOString(),
-                    hole_depth_ft: pt.depth,
-                    bit_depth_ft: pt.depth,
-                    block_pos_ft: pt.block_pos,
-                    hook_load_klbs: 240.0,
-                    wob_klbs: pt.wob,
-                    spp_psi: pt.spp,
-                    flow_in_gpm: pt.flow,
-                    rpm: pt.rpm,
-                    ...(pt.flow_out !== undefined ? { flow_out_gpm: pt.flow_out } : {}),
-                    ...(pt.pit_gain !== undefined ? { pit_gain_bbl: pt.pit_gain } : {}),
-                    ...(pt.gas !== undefined ? { gas_units: pt.gas } : {})
-                }))
+            async function write(url, body, contentType = 'application/json') {
+                const headers = { 'Content-Type': contentType };
+                const key = $('api-key').value.trim();
+                if (key) headers['X-Edge-Key'] = key;
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers,
+                    body: contentType === 'application/json' ? JSON.stringify(body) : body,
+                });
+                if (res.status === 401) throw new Error('Unauthorized: enter the API key');
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(
+                        err.issues ? err.issues.map((i) => `${i.path}: ${i.message}`).join('; ') : err.message || `HTTP ${res.status}`
+                    );
+                }
+                return res.json();
+            }
+
+            // --- SOP profile ---
+            const SOP_FIELDS = {
+                wob: 'min_wob',
+                rpm: 'min_rpm',
+                flow: 'min_flow',
+                conn: 'max_conn_time',
+                dayrate: 'rig_day_rate_usd',
+                tripspeed: 'max_trip_speed_fpm',
+                pitalarm: 'pit_alarm_bbl',
             };
-
-            fetch('/api/v1/telemetry', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            }).then(() => refreshStats());
-        }
-
-        function appendDecision(data, clearPlaceholder = false) {
-            if (currentFilter === 'ilt' && !data.is_ilt) return;
-            const feed = document.getElementById('live-feed');
-            if (clearPlaceholder || feed.textContent === 'Waiting for WITSML telemetry...') {
-                feed.innerHTML = '';
+            async function loadSop() {
+                const rig = $('sop-rig').value;
+                const sop = await (await fetch(rig ? `/api/sops?rig_id=${encodeURIComponent(rig)}` : '/api/sops')).json();
+                for (const [id, key] of Object.entries(SOP_FIELDS)) $(id).value = sop[key];
             }
-            const time = data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : new Date().toLocaleTimeString();
-            const isWellAlert = data.hydraulic_status && data.hydraulic_status !== 'normal';
-            const cssClass = (data.is_ilt || isWellAlert) ? 'log-ilt' : 'log-normal';
-            const costStr = data.is_ilt && data.ilt_cost_usd ? ` | $${Number(data.ilt_cost_usd).toFixed(2)}` : '';
-            const mechStr = data.rop_fphr ? ` [ROP:${data.rop_fphr}ft/hr MSE:${((data.mse_psi || 0) / 1000).toFixed(1)}ksi]` : '';
-            const wcStr = isWellAlert ? ` [WELL CONTROL: ${String(data.hydraulic_status).toUpperCase()}]` : '';
-            const status = data.is_ilt ? `ILT DETECTED (${data.ilt_duration_seconds || 0}s${costStr})` : 'NORMAL';
-            const rigTag = data.rig_id ? `[${data.rig_id}] ` : '';
+            async function saveSop() {
+                const rig = $('sop-rig').value;
+                const body = Object.fromEntries(Object.entries(SOP_FIELDS).map(([id, key]) => [key, Number($(id).value)]));
+                if (rig) body.rig_id = rig;
+                try {
+                    await write('/api/sops', body);
+                    $('sop-msg').textContent = `Saved for ${rig || 'default profile'}.`;
+                } catch (err) {
+                    $('sop-msg').textContent = err.message;
+                }
+            }
+            $('sop-rig').addEventListener('change', loadSop);
+            $('save-sop').addEventListener('click', saveSop);
 
-            feed.innerHTML += `<div class="${cssClass}">[${time}] ${rigTag}[${status}]${wcStr}${mechStr} ${data.justification}</div>`;
-            feed.scrollTop = feed.scrollHeight;
-        }
+            // --- Simulated windows ---
+            function makeWindow(op, n, overrides) {
+                const interval = 10;
+                const start = Date.now() - n * interval * 1000;
+                const telemetry = Array.from({ length: n }, (_, i) => ({
+                    timestamp: new Date(start + i * interval * 1000).toISOString(),
+                    hole_depth_ft: 10000 + ((overrides.rop || 0) * (i * interval)) / 3600,
+                    bit_depth_ft: 10000 + ((overrides.rop || 0) * (i * interval)) / 3600,
+                    block_pos_ft: 60,
+                    hook_load_klbs: 240,
+                    wob_klbs: 18,
+                    spp_psi: 2850,
+                    flow_in_gpm: 400,
+                    rpm: 125,
+                    flow_out_gpm: 400,
+                    pit_volume_bbl: 620,
+                    ...(overrides.point ? overrides.point(i) : {}),
+                }));
+                return {
+                    metadata: {
+                        well_id: 'Well-1',
+                        rig_id: $('sop-rig').value || 'Rig-1',
+                        window_start: new Date(start).toISOString(),
+                        window_end: new Date(start + n * interval * 1000).toISOString(),
+                        interval_seconds: interval,
+                        active_operation: op,
+                    },
+                    telemetry,
+                };
+            }
+            const SIMS = {
+                drilling: () => makeWindow('drilling', 12, { rop: 90 }),
+                below_sop: () => makeWindow('drilling', 12, { rop: 15, point: () => ({ wob_klbs: 3, rpm: 15 }) }),
+                slow_connection: () =>
+                    makeWindow('connection', 25, { point: () => ({ wob_klbs: 0, rpm: 0, flow_in_gpm: 0, spp_psi: 0, flow_out_gpm: 0 }) }),
+                kick: () =>
+                    makeWindow('drilling', 12, {
+                        rop: 90,
+                        point: (i) => ({ flow_out_gpm: 400 + 6 * i, pit_volume_bbl: 620 + 0.8 * i, gas_units: 300 + 40 * i }),
+                    }),
+            };
+            document
+                .querySelectorAll('[data-sim]')
+                .forEach((btn) =>
+                    btn.addEventListener('click', () =>
+                        write('/api/v1/telemetry', SIMS[btn.dataset.sim]()).catch((e) => alertLine(e.message))
+                    )
+                );
+            $('sim-xml').addEventListener('click', () => {
+                const t0 = Date.now() - 30000;
+                const rows = [0, 1, 2]
+                    .map(
+                        (i) =>
+                            `<data>${new Date(t0 + i * 10000).toISOString()},${3048 + i * 0.1},${3048 + i * 0.1},18.3,1067.6,80.1,19650,1514,1514,98.6,125</data>`
+                    )
+                    .join('');
+                const xml =
+                    `<logs xmlns="http://www.witsml.org/schemas/1series" version="1.4.1.1"><log uidWell="Well-1"><nameWell>Well-1</nameWell><logData>` +
+                    `<mnemonicList>TIME,DEPT,DBTM,BPOS,HKLA,SWOB,SPPA,MFIA,MFOA,TVCA,RPMA</mnemonicList><unitList>s,m,m,m,kN,kN,kPa,L/min,L/min,m3,rpm</unitList>${rows}</logData></log></logs>`;
+                const rig = encodeURIComponent($('sop-rig').value || 'Rig-1');
+                write(`/api/v1/witsml/xml?rig_id=${rig}&active_operation=drilling`, xml, 'application/xml').catch((e) =>
+                    alertLine(e.message)
+                );
+            });
 
-        function loadDecisions() {
-            const query = currentFilter === 'ilt' ? '/api/decisions?limit=25&is_ilt=true' : '/api/decisions?limit=25';
-            fetch(query)
-                .then(res => res.json())
-                .then(({ decisions }) => {
-                    const feed = document.getElementById('live-feed');
-                    feed.innerHTML = '';
-                    if (Array.isArray(decisions) && decisions.length > 0) {
-                        decisions.slice().reverse().forEach(d => appendDecision(d));
-                    } else {
-                        feed.textContent = 'Waiting for WITSML telemetry...';
-                    }
-                })
-                .catch(() => {});
-        }
+            // --- Feed ---
+            function alertLine(text) {
+                const feed = $('live-feed');
+                feed.querySelector('.placeholder')?.remove();
+                feed.appendChild(el('div', text, 'log-ilt'));
+                feed.scrollTop = feed.scrollHeight;
+            }
+            function appendDecision(d) {
+                if (currentFilter === 'ilt' && !d.is_ilt) return;
+                const feed = $('live-feed');
+                feed.querySelector('.placeholder')?.remove();
+                const flagged = d.is_ilt || (d.hydraulic_status && d.hydraulic_status !== 'normal');
+                const row = el('div', undefined, flagged ? 'log-ilt' : 'log-normal');
+                const time = new Date(d.timestamp).toLocaleTimeString();
+                const status = d.is_ilt ? `OUTSIDE SOP ${d.ilt_duration_seconds} s ($${Number(d.ilt_cost_usd).toFixed(2)})` : 'IN SOP';
+                const wc = d.hydraulic_status && d.hydraulic_status !== 'normal' ? ` [${String(d.hydraulic_status).toUpperCase()}]` : '';
+                row.appendChild(
+                    el(
+                        'div',
+                        `[${time}] [${d.rig_id}] [${d.declared_op}] ${status}${wc} ROP ${fmt(d.rop_fphr, 'ft/hr')} MSE ${fmt(d.mse_psi == null ? null : d.mse_psi / 1000, 'ksi')}`
+                    )
+                );
+                row.appendChild(el('div', `Rules: ${d.justification}`, 'rules-line'));
+                if (d.well_control && d.well_control.well_control_status !== 'normal')
+                    row.appendChild(el('div', `Well control: ${d.well_control.diagnostic_summary}`, 'rules-line'));
+                const narrative = el('div', '', 'narrative-line');
+                setNarrative(narrative, d.narration_status, d.narrative);
+                row.appendChild(narrative);
+                if (d.id != null) entries.set(d.id, narrative);
+                feed.appendChild(row);
+                feed.scrollTop = feed.scrollHeight;
+            }
+            function setNarrative(node, status, text) {
+                if (status === 'accepted') node.textContent = `LLM: ${text}`;
+                else if (status === 'pending') node.textContent = 'LLM: narrating...';
+                else if (status === 'disabled' || !status) node.textContent = '';
+                else node.textContent = `LLM: no narrative (${status})`;
+            }
+            async function loadDecisions() {
+                const res = await fetch(currentFilter === 'ilt' ? '/api/decisions?limit=25&is_ilt=true' : '/api/decisions?limit=25');
+                const feed = $('live-feed');
+                feed.replaceChildren();
+                entries.clear();
+                if (!res.ok) return feed.appendChild(el('div', 'Database unavailable.', 'placeholder'));
+                const { decisions } = await res.json();
+                if (!decisions.length) return feed.appendChild(el('div', 'Waiting for telemetry...', 'placeholder'));
+                decisions.slice().reverse().forEach(appendDecision);
+            }
+            function setFilter(mode) {
+                currentFilter = mode;
+                $('filter-all').classList.toggle('active', mode === 'all');
+                $('filter-ilt').classList.toggle('active', mode === 'ilt');
+                loadDecisions();
+            }
+            $('filter-all').addEventListener('click', () => setFilter('all'));
+            $('filter-ilt').addEventListener('click', () => setFilter('ilt'));
 
-        function setFilter(mode) {
-            currentFilter = mode;
-            document.getElementById('filter-all').className = `btn-filter ${mode === 'all' ? 'active' : ''}`;
-            document.getElementById('filter-ilt').className = `btn-filter ${mode === 'ilt' ? 'active' : ''}`;
-            loadDecisions();
-        }
+            // --- Status, stats, fleet ---
+            async function refreshReadiness() {
+                const r = await (await fetch('/ready')).json().catch(() => ({}));
+                $('badge-db').textContent = r.timescaledb?.ok
+                    ? `TimescaleDB: online (${r.timescaledb.latency_ms} ms)`
+                    : 'TimescaleDB: offline (spooling)';
+                $('badge-db').className = `badge ${r.timescaledb?.ok ? 'online' : 'offline'}`;
+                $('badge-ollama').textContent = r.ollama?.ok ? `Narration: ${r.ollama.model}` : 'Narration: unavailable (rules unaffected)';
+                $('badge-ollama').className = `badge ${r.ollama?.ok ? 'online' : 'offline'}`;
+                $('badge-auth').textContent = r.auth === 'open_demo_mode' ? 'Writes: open (demo)' : 'Writes: API key';
+                $('badge-auth').className = `badge ${r.auth === 'open_demo_mode' ? 'offline' : 'online'}`;
+            }
+            async function refreshStats() {
+                const res = await fetch('/api/stats');
+                if (!res.ok) return;
+                const s = await res.json();
+                $('kpi-batches').textContent = s.total_batches;
+                $('kpi-decisions').textContent = s.total_decisions;
+                $('kpi-ilt').textContent = s.ilt_count;
+                $('kpi-ilt-sec').textContent = `${s.total_ilt_seconds} s`;
+                $('kpi-ilt-cost').textContent = `$${Number(s.total_ilt_cost_usd).toFixed(2)}`;
+                $('kpi-queue').textContent = (s.narration?.queued ?? 0) + (s.narration?.processing ? 1 : 0);
+                $('edr-rop').textContent = fmt(s.avg_rop_fphr, 'ft/hr');
+                $('edr-mse').textContent = fmt(s.avg_mse_psi == null ? null : s.avg_mse_psi / 1000, 'ksi');
+                const latest = (await (await fetch('/api/batches?limit=1')).json()).batches?.[0]?.payload;
+                const pt = latest?.telemetry?.[latest.telemetry.length - 1];
+                if (pt) {
+                    $('edr-op').textContent = latest.metadata.active_operation.toUpperCase();
+                    $('edr-depth').textContent = fmt(pt.hole_depth_ft, 'ft');
+                    $('edr-wob').textContent = fmt(pt.wob_klbs, 'klbs');
+                    $('edr-rpm').textContent = fmt(pt.rpm, '', 0);
+                    $('edr-flow').textContent = fmt(pt.flow_in_gpm, 'gpm', 0);
+                    $('edr-spp').textContent = fmt(pt.spp_psi, 'psi', 0);
+                    $('edr-hook').textContent = fmt(pt.hook_load_klbs, 'klbs');
+                }
+                refreshFleet();
+            }
+            async function refreshFleet() {
+                const res = await fetch('/api/fleet/leaderboard');
+                if (!res.ok) return;
+                const { rigs } = await res.json();
+                const tbody = $('fleet-tbody');
+                tbody.replaceChildren();
+                if (!rigs.length) {
+                    const tr = el('tr');
+                    const td = el('td', 'No decisions recorded yet.');
+                    td.colSpan = 10;
+                    tr.appendChild(td);
+                    return tbody.appendChild(tr);
+                }
+                for (const r of rigs) {
+                    const tr = el('tr');
+                    [
+                        r.rig_id,
+                        r.well_id,
+                        r.total_decisions,
+                        r.ilt_events,
+                        `${r.ilt_rate_pct}%`,
+                        `${r.total_ilt_seconds} s`,
+                        `$${Number(r.total_ilt_cost_usd).toFixed(2)}`,
+                        fmt(r.avg_rop_fphr, ''),
+                        fmt(r.avg_mse_psi == null ? null : r.avg_mse_psi / 1000, ''),
+                        r.well_control_incidents,
+                    ].forEach((v) => tr.appendChild(el('td', String(v))));
+                    tbody.appendChild(tr);
+                }
+            }
 
-        refreshReadiness();
-        refreshStats();
-        loadDecisions();
-        setInterval(refreshStats, 5000);
-        setInterval(refreshReadiness, 15000);
-
-        const source = new EventSource('/api/stream');
-        source.onmessage = function(event) {
-            const data = JSON.parse(event.data);
-            appendDecision(data);
+            loadSop();
+            refreshReadiness();
             refreshStats();
-        };
-    </script>
-</body>
+            loadDecisions();
+            setInterval(refreshStats, 5000);
+            setInterval(refreshReadiness, 15000);
+
+            const source = new EventSource('/api/stream');
+            source.addEventListener('assessment', (e) => {
+                appendDecision(JSON.parse(e.data));
+                refreshStats();
+            });
+            source.addEventListener('narration', (e) => {
+                const n = JSON.parse(e.data);
+                const node = entries.get(n.id);
+                if (node) setNarrative(node, n.narration_status, n.narrative);
+            });
+        </script>
+    </body>
 </html>

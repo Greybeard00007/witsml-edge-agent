@@ -1,119 +1,132 @@
 # WITSML Edge Agent
 
-Real-time WITSML drilling telemetry analysis with local LLM inference — Invisible Lost Time (ILT) detection, TimescaleDB hypertable persistence, Prometheus metrics, Grafana observability, live SSE dashboard, and zero cloud inference cost.
+A rig-edge service that ingests drilling telemetry (JSON or WITSML 1.4.1.1 logs), checks each window against the rig's SOP thresholds and a set of well control indicators, stores the result in TimescaleDB, and alerts. An optional local language model (Ollama) then writes a one- or two-sentence explanation for the driller.
 
-## What it is
+**The rules make every decision. The language model never does.** It writes advisory text after the decision is stored and the alert has gone out. Its text is checked against the rules' facts and thrown away if it disagrees with them (see [How the LLM is kept honest](#how-the-llm-is-kept-honest)). If Ollama is slow, down or wrong, nothing that matters changes.
 
-An Express edge agent that ingests WITSML-style drilling telemetry, validates sensor windows with strict Zod schemas, persists raw telemetry batches and AI assessments into TimescaleDB hypertables, analyzes operations against runtime-configurable Standard Operating Procedures (SOPs) using a locally hosted LLM (`LangChain` + `Ollama` running `qwen2.5:1.5b`), exposes Prometheus metrics via `prom-client`, and streams structured assessments to both a live SSE web dashboard and pre-provisioned Grafana dashboards.
+## What it computes
 
-## Why it exists
+| Output                            | How                                                                                                                                                                      | Where                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
+| Time outside SOP ("ILT")          | Average WOB, RPM and flow against per-rig minimums while drilling; flow while circulating; connection time against a maximum. Duration comes from the sample timestamps. | `src/services/rules.js`        |
+| Kick indicators                   | Flow out exceeding flow in, pit volume gain across the window, flow with pumps off, gas with a flow increase                                                             | `src/utils/wellcontrol.js`     |
+| Losses                            | Flow in exceeding flow out, pit volume loss                                                                                                                              | `src/utils/wellcontrol.js`     |
+| Washout / packoff risk            | SPP change against the same rig's previous window at a similar flow rate                                                                                                 | `src/utils/wellcontrol.js`     |
+| ROP, MSE                          | Measured ROP from depth progression (null when not measurable); Teale MSE using measured surface torque when sent, otherwise the Pessier–Fear estimate                   | `src/utils/mechanics.js`       |
+| MSE trend, stick-slip, trip speed | MSE against the best on this bit run; surface stick-slip index; swab/surge flag when a trip exceeds the rig's speed limit                                                | `src/utils/drilling-trends.js` |
 
-Invisible Lost Time (ILT) is drilling and connection time lost to operational inefficiency that goes unflagged in the moment. Cloud LLM analysis introduces satellite latency, data egress risks, and recurring token costs; this edge agent runs entirely on local rig or edge server hardware with full time-series persistence and observability.
+These are surveillance flags for a person to check. They are not kill calculations. Every formula, unit and constant is listed for hand-checking in [docs/VERIFICATION.md](docs/VERIFICATION.md). All thresholds live in the per-rig SOP profile (`src/config.js` has the defaults).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    S["WITSML Simulator / Edge Aggregator"] -->|"POST /api/v1/telemetry"| R["Zod Schema Validator"]
-    R -->|"202 Accepted"| S
-    R -->|"INSERT batch"| T[("TimescaleDB\ntelemetry_batches & ai_decisions")]
-    R -->|"Async Queue"| A["AI Service\n(LangChain + Ollama qwen2.5:1.5b)"]
-    C["SOP Config API (/api/sops)"] -.->|"Runtime Thresholds"| A
-    A --> Z["Zod Structured Output"]
-    Z -->|"INSERT decision"| T
-    Z -->|"EventEmitter -> SSE (/api/stream)"| D["Live Rig Web Dashboard"]
-    T -->|"GET /api/decisions"| D
-    Z --> L["Append-Only JSONL Audit Log"]
-    M["Prometheus (/metrics)"] -->|"Scrape 15s"| P[("Prometheus :9090")]
-    P --> G["Grafana :3001\n(WITSML Overview Dashboard)"]
-    T --> G
+    P["Rig aggregator / simulator"] -->|"JSON or WITSML 1.4.1.1 XML"| V["Validate (Zod)<br/>units converted"]
+    V --> B[("TimescaleDB<br/>telemetry_batches")]
+    V --> R["Rules + well control<br/>(deterministic)"]
+    S["SOP profiles<br/>(per rig)"] --> R
+    R --> D[("ai_decisions")]
+    R --> A["Alerts / webhook"]
+    R --> E["SSE dashboard"]
+    R -->|"bounded queue"| N["Narrator<br/>Ollama, timeout"]
+    N --> C{"Checks:<br/>verdict, numbers,<br/>direction, omissions"}
+    C -->|"accepted or rejected + reason"| D
+    C --> E
+    B -. "DB down" .-> SP["Disk spool<br/>(replays with original timestamps)"]
+    D --> G["Prometheus / Grafana"]
 ```
 
-## Quick Start
+Steps 1 to 4 (store, decide, store, alert) finish before the model is called. More detail is in [docs/architecture.md](docs/architecture.md) and the ADRs in [docs/adr](docs/adr).
 
-### Docker Compose Stack (Recommended)
+## How the LLM is kept honest
+
+The model sees only sentences built from the rules' output (the result, failed and passed checks, any well control flag), never raw telemetry text. It must return `{"verdict", "narrative"}`. The narrative is rejected if:
+
+1. the verdict, or wording such as "outside SOP", disagrees with the rules,
+2. it quotes a number that isn't in the facts, or with a different unit,
+3. it flips a comparison or calls a passed check failed (or the reverse),
+4. it leaves out a well control flag,
+5. it is malformed, empty or too long, or the call times out.
+
+Accepted and rejected outcomes are both stored (`narration_status`), streamed and written to the audit log.
+
+### Eval
+
+`npm run eval` runs 36 labelled windows through the rules and the model. The labels were worked out by hand. The narrative checks were tuned on 24 of them (dev); the other 12 (holdout) were written afterwards and never used for tuning. Results for `qwen2.5:1.5b` on a laptop CPU (Intel i7-1165G7, 16 GB, no GPU), 2026-12-14:
+
+|                                        | Dev (24)  | Holdout (12) |
+| -------------------------------------- | --------- | ------------ |
+| Rules match the hand-worked label      | 24        | 12           |
+| Narratives accepted                    | 19 (79 %) | 9 (75 %)     |
+| Rejected: left out a well control flag | 2         | 3            |
+| Rejected: verdict wording disagreed    | 2         | 0            |
+| Rejected: contradiction                | 1         | 0            |
+
+Latency after the first call: p50 1.9 s, p95 4.4 s. About 220 prompt and 36 completion tokens per call. The full per-case table, including every model answer, is in [eval/results/qwen2.5_1.5b.md](eval/results/qwen2.5_1.5b.md).
+
+What the eval does not show: the checks reduce wrong narratives, they can't prove one right. Some accepted text is vague (for example, "the well control flag was a separate warning"), and trips get described as "drilling performance checks". The first run, before the checks were tightened, accepted 8 narratives of which several were false. That run is why checks 1, 3 and 4 exist.
+
+## Quick start
+
+### Docker Compose
 
 ```bash
-git clone https://github.com/kirk-keel/witsml-edge-agent.git
+git clone https://github.com/Greybeard00007/witsml-edge-agent.git
 cd witsml-edge-agent
-docker build --network=host -t witsml-edge-agent-witsml-agent .
-docker compose up -d
+cp .env.example .env      # set DB_PASSWORD, GRAFANA_ADMIN_PASSWORD, and EDGE_API_KEY
+docker compose up -d --build
 ```
 
-| Service | Container | Host Port | Description |
-| :--- | :--- | :--- | :--- |
-| **WITSML Edge Agent** | `witsml-agent` | `3000` | Express API, SSE stream, live SOP dashboard, and `/metrics` |
-| **TimescaleDB** | `timescaledb` | `5432` | PostgreSQL 15 + TimescaleDB (`telemetry_batches`, `ai_decisions` hypertables) |
-| **Prometheus** | `prometheus` | `9090` | Scrapes `witsml-agent:3000/metrics` every 15s |
-| **Grafana** | `grafana` | `3001` | Pre-provisioned `Prometheus` + `TimescaleDB` datasources and WITSML Overview dashboard |
+| Service     | Port           | Notes                                                                        |
+| ----------- | -------------- | ---------------------------------------------------------------------------- |
+| Agent       | 3000           | Dashboard, API, `/metrics`. Published on all interfaces: set `EDGE_API_KEY`. |
+| TimescaleDB | 127.0.0.1:5432 | Postgres 15. Schema applied by the agent's migrations on startup.            |
+| Prometheus  | 127.0.0.1:9090 | Alert rules in `alert.rules.yml`                                             |
+| Grafana     | 127.0.0.1:3001 | Provisioned datasources and dashboard                                        |
 
-### Local Node Development
+Ollama runs on the host (`ollama pull qwen2.5:1.5b`). Without it the agent works normally and reports narration as unavailable. Set `NARRATION_ENABLED=false` to turn narration off.
+
+### Local Node
+
+Needs Node 22 or later and a reachable TimescaleDB.
 
 ```bash
-cp .env.example .env
-npm install
+cp .env.example .env   # set DB_PASSWORD; DB_HOST=localhost
+npm ci
 npm start
+npm run simulate       # send one window of each scenario
 ```
 
-### Simulate WITSML Telemetry & Run Tests
+### Tests
 
 ```bash
-# Run automated API & metrics integration tests:
-npm test
-
-# Dispatch a single test payload:
-node scripts/test-payload.js
-
-# Run the multi-window WITSML stream simulator (single pass or continuous rig loop):
-node stream-simulator.js
-node stream-simulator.js --continuous
+npm test               # 103 tests, about 1 s, no database or model needed
+npm run lint
+npm run format:check
+npm run eval           # needs Ollama with the model pulled
 ```
 
-## Endpoints
+## Security
 
-| Method | Path | Description |
-| :--- | :--- | :--- |
-| `GET` | `/health` | Liveness probe (`200 OK`) |
-| `GET` | `/ready` | Deep readiness probe checking live TimescaleDB latency, Ollama (`qwen2.5:1.5b`) reachability, queue depth, edge disk spool, and cloud-sync status |
-| `GET` | `/metrics` | Prometheus metrics (`witsml_telemetry_batches_total`, `witsml_telemetry_points_total`, `witsml_ai_inference_duration_seconds`, `witsml_ilt_detections_total`, `witsml_ilt_duration_seconds_total`, `witsml_ilt_cost_usd_total`, `witsml_drilling_rop_fphr`, `witsml_drilling_mse_psi`, `witsml_bit_wear_pct`, `witsml_stick_slip_index`, `witsml_tripping_speed_fpm`, `witsml_well_control_events_total`, `witsml_edge_spool_pending`, `witsml_ai_decisions_total`, `witsml_ai_queue_depth`, `witsml_alert_events_total`) |
-| `GET` | `/openapi.json` | Machine-readable OpenAPI 3.1.0 specification |
-| `GET` | `/api/docs` | Interactive HTML OpenAPI 3.1 endpoint explorer |
-| `POST` | `/api/v1/telemetry` | Schema-validated WITSML JSON window ingestion (`202 Accepted`; supports optional `flow_out_gpm`, `pit_gain_bbl`, `gas_units`, `ecd_ppg`, `torque_klbft`, rate limiting, and `EDGE_API_KEY`) |
-| `POST` | `/api/v1/witsml/xml` | Native WITSML v1.4.1.1 / v2.0 `<log>` XML ingestion (`TIME`, `DEPT`, `DBTM`, `BPOS`, `HKLD`, `WOB`, `SPPA`, `MFIA`, `MFOA`, `TVCA`, `GASA`, `ECDA`, `TQA`, `RPM`) |
-| `POST` | `/api/witsml` | Legacy alias forwarded to the telemetry ingestion pipeline |
-| `GET` | `/api/sops` | Retrieve active SOP thresholds (`?rig_id=Rig-412` for per-rig profile or global default) |
-| `GET` | `/api/sops/profiles` | Retrieve default and per-rig SOP profiles stored in memory and TimescaleDB (`rig_sops`) |
-| `POST` | `/api/sops` | Update runtime SOP thresholds (`min_wob`, `min_rpm`, `min_flow`, `max_conn_time`, `rig_day_rate_usd`, optional `rig_id`) |
-| `GET` | `/api/decisions` | Retrieve recent AI rig state decisions from TimescaleDB (`?limit=25&rig_id=Rig-412&is_ilt=true`) |
-| `GET` | `/api/decisions/export` | Download shift ILT / Daily Drilling Report (DDR) in CSV (`?format=csv`) or JSON (`?format=json`) including `ilt_cost_usd`, `rop_fphr`, `mse_psi`, and `hydraulic_status` |
-| `GET` | `/api/batches` | Retrieve recent raw WITSML telemetry windows from TimescaleDB (`?limit=10&rig_id=Rig-412`) |
-| `GET` | `/api/alerts` | Retrieve recent ILT and Well Control alert events triggered by the alert dispatcher |
-| `GET` | `/api/stats` | Aggregated KPI summary (`total_batches`, `total_decisions`, `ilt_count`, `total_ilt_seconds`, `total_ilt_cost_usd`, `avg_rop_fphr`, `avg_mse_psi`, `avg_confidence`, `queue`, `spool`) |
-| `GET` | `/api/stats/hourly` | TimescaleDB `time_bucket('1 hour', timestamp)` rollup of ILT events and lost time (`?hours=24`) |
-| `GET` | `/api/fleet/leaderboard` | Multi-rig efficiency and well control benchmark leaderboard ranked by ILT rate and ROP |
-| `GET` | `/api/cloud-sync/status` | Rig-to-Cloud batch replication status and checkpoint |
-| `POST` | `/api/cloud-sync/trigger` | Trigger immediate Rig-to-Cloud batch sync |
-| `GET` | `/api/stream` | Server-Sent Events (SSE) stream with 25s keep-alive heartbeats for live dashboard updates |
+This is a demo-grade edge service. With `EDGE_API_KEY` unset, write endpoints are open and the dashboard shows "Writes: open (demo)". Set the key before exposing port 3000. Read endpoints (`/api/decisions`, `/api/stats`, `/metrics`) stay open by design. Put the agent behind a reverse proxy with TLS if it leaves the rig network, and set `TRUST_PROXY`.
 
-## Environment Variables (`.env`)
+## API
 
-| Variable | Default | Description |
-| :--- | :--- | :--- |
-| `PORT` | `3000` | HTTP server port |
-| `DB_HOST` / `DB_NAME` | `timescaledb` / `witsml_telemetry` | TimescaleDB connection host and database |
-| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Local Ollama inference server URL |
-| `OLLAMA_MODEL_NAME` | `qwen2.5:1.5b` | Local Ollama model tag |
-| `EDGE_API_KEY` | *(optional)* | Enforces `X-Edge-Key` or `Bearer` auth on `POST` routes when set |
-| `EDGE_RATE_LIMIT_PER_MIN` | `300` | Sliding-window max ingestion requests per minute per client IP |
-| `ALERT_WEBHOOK_URL` | *(optional)* | Outbound Slack/Teams/PagerDuty webhook URL for ILT & Well Control alerts |
-| `ALERT_MIN_ILT_SECONDS` | `60` | Minimum ILT duration in seconds before dispatching an ILT alert |
-| `CLOUD_SYNC_URL` | *(optional)* | Corporate endpoint URL for Rig-to-Cloud incremental batch replication |
+The full list is at `/api/docs` and `/openapi.json`. The main routes:
 
-## Documentation
+| Method        | Path                                           | Purpose                                                                                                                                                |
+| ------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST`        | `/api/v1/telemetry`                            | JSON window in oilfield units. `active_operation`: drilling, connection, circulating, trip_in, trip_out, reaming, other. Windows up to 1 h.            |
+| `POST`        | `/api/v1/witsml/xml?rig_id=&active_operation=` | WITSML 1.4.1.1 `<logs>` document. Units read from `unitList` or `logCurveInfo` and converted; unknown units are rejected. WITSML 2.0 is not supported. |
+| `GET`, `POST` | `/api/sops`                                    | Read or update the default or a rig's SOP profile (validated ranges).                                                                                  |
+| `GET`         | `/api/decisions`, `/api/decisions/export`      | Recent decisions; CSV or JSON export                                                                                                                   |
+| `GET`         | `/api/stream`                                  | Server-sent events: `assessment`, then `narration`                                                                                                     |
+| `GET`         | `/ready`                                       | 200 when decisions can be stored, 503 when the database is down                                                                                        |
 
-- [System Architecture](docs/architecture.md)
-- [ADR 0001: Edge AI & Time-Series Observability Stack](docs/adr/0001-architecture.md)
+## Configuration
+
+See [.env.example](.env.example). Per-rig thresholds are set through `POST /api/sops` and stored in the database. The default profile is stored in `DATA_DIR`.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

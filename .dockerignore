@@ -1,7 +1,11 @@
 node_modules
 .git
 .github
+data
 logs
 grafana
 docs
+eval
+tests
 *.md
+.env

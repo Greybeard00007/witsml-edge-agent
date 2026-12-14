@@ -1,3 +1,6 @@
+-- 001: original schema (idempotent, so it is safe on databases created by the old init.sql).
+CREATE EXTENSION IF NOT EXISTS timescaledb;
+
 CREATE TABLE IF NOT EXISTS telemetry_batches (
     id SERIAL,
     timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),

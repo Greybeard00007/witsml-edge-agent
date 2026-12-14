@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic WITSML 1.4.1.1 time log in SI units, laid out the way a real server returns one:
+     units on each logCurveInfo, TVCA as total active pit volume, a null value in one row. -->
+<logs xmlns="http://www.witsml.org/schemas/1series" version="1.4.1.1">
+  <log uidWell="W-0001" uidWellbore="WB-0001" uid="L-0001">
+    <nameWell>Demo-Well-1</nameWell>
+    <nameWellbore>Demo-Well-1 ST0</nameWellbore>
+    <name>Surface time log</name>
+    <indexType>date time</indexType>
+    <startDateTimeIndex>2026-12-14T06:00:00.000Z</startDateTimeIndex>
+    <endDateTimeIndex>2026-12-14T06:00:40.000Z</endDateTimeIndex>
+    <indexCurve>TIME</indexCurve>
+    <logCurveInfo uid="TIME"><mnemonic>TIME</mnemonic><unit>s</unit><typeLogData>date time</typeLogData></logCurveInfo>
+    <logCurveInfo uid="DEPT"><mnemonic>DEPT</mnemonic><unit>m</unit><typeLogData>double</typeLogData></logCurveInfo>
+    <logCurveInfo uid="DBTM"><mnemonic>DBTM</mnemonic><unit>m</unit><typeLogData>double</typeLogData></logCurveInfo>
+    <logCurveInfo uid="BPOS"><mnemonic>BPOS</mnemonic><unit>m</unit><typeLogData>double</typeLogData></logCurveInfo>
+    <logCurveInfo uid="HKLA"><mnemonic>HKLA</mnemonic><unit>kN</unit><typeLogData>double</typeLogData></logCurveInfo>
+    <logCurveInfo uid="SWOB"><mnemonic>SWOB</mnemonic><unit>kN</unit><typeLogData>double</typeLogData></logCurveInfo>
+    <logCurveInfo uid="SPPA"><mnemonic>SPPA</mnemonic><unit>kPa</unit><typeLogData>double</typeLogData></logCurveInfo>
+    <logCurveInfo uid="MFIA"><mnemonic>MFIA</mnemonic><unit>L/min</unit><typeLogData>double</typeLogData></logCurveInfo>
+    <logCurveInfo uid="MFOA"><mnemonic>MFOA</mnemonic><unit>L/min</unit><typeLogData>double</typeLogData></logCurveInfo>
+    <logCurveInfo uid="TVCA"><mnemonic>TVCA</mnemonic><unit>m3</unit><typeLogData>double</typeLogData></logCurveInfo>
+    <logCurveInfo uid="TQA"><mnemonic>TQA</mnemonic><unit>kN.m</unit><typeLogData>double</typeLogData></logCurveInfo>
+    <logCurveInfo uid="ECDT"><mnemonic>ECDT</mnemonic><unit>g/cm3</unit><typeLogData>double</typeLogData></logCurveInfo>
+    <logCurveInfo uid="RPMA"><mnemonic>RPMA</mnemonic><unit>rpm</unit><typeLogData>double</typeLogData></logCurveInfo>
+    <logData>
+      <mnemonicList>TIME,DEPT,DBTM,BPOS,HKLA,SWOB,SPPA,MFIA,MFOA,TVCA,TQA,ECDT,RPMA</mnemonicList>
+      <unitList>s,m,m,m,kN,kN,kPa,L/min,L/min,m3,kN.m,g/cm3,rpm</unitList>
+      <data>2026-12-14T06:00:00.000Z,3048.0,3048.0,18.3,1067.6,80.1,19650,1514,1514,98.6,13.6,1.38,125</data>
+      <data>2026-12-14T06:00:10.000Z,3048.1,3048.1,18.2,1067.0,80.3,19660,1514,1512,98.6,13.8,1.38,124</data>
+      <data>2026-12-14T06:00:20.000Z,3048.2,3048.2,18.1,1066.5,,19655,1514,1515,98.7,13.5,1.38,126</data>
+      <data>2026-12-14T06:00:30.000Z,3048.3,3048.3,18.0,1066.1,80.0,19648,1514,1513,98.7,13.7,1.38,125</data>
+    </logData>
+  </log>
+</logs>
