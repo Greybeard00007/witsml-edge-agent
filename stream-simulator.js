@@ -1,132 +1,96 @@
-const http = require('http');
-const https = require('https');
+'use strict';
 
-const AGENT_URL =
-    process.env.AGENT_URL ||
-    (process.env.PORT ? `http://127.0.0.1:${process.env.PORT}` : 'https://agent.kcklayton.com');
+/**
+ * Sends synthetic telemetry windows to a running agent.
+ *
+ *   node stream-simulator.js               one pass of each scenario
+ *   node stream-simulator.js --continuous  loop forever (SIM_INTERVAL_MS, default 15000)
+ *
+ * AGENT_URL defaults to http://localhost:3000. Set EDGE_API_KEY if the agent requires it.
+ */
 
-function makeWindow(activeOperation, points, rigId = "Rig-412", wellId = "WL-9924") {
-    const start = Date.now();
+require('dotenv').config({ quiet: true });
+
+const AGENT_URL = process.env.AGENT_URL || 'http://localhost:3000';
+const INTERVAL_S = 10;
+
+let holeDepth = 10000;
+
+/** A window of n samples ending now. rop in ft/hr advances hole and bit depth. */
+function makeWindow(op, n, { rop = 0, point = () => ({}), rigId = 'Rig-1', wellId = 'Well-1' } = {}) {
+    const end = Date.now();
+    const start = end - n * INTERVAL_S * 1000;
+    const telemetry = Array.from({ length: n }, (_, i) => {
+        const depth = holeDepth + (rop * i * INTERVAL_S) / 3600;
+        return {
+            timestamp: new Date(start + i * INTERVAL_S * 1000).toISOString(),
+            hole_depth_ft: Number(depth.toFixed(2)),
+            bit_depth_ft: Number(depth.toFixed(2)),
+            block_pos_ft: 60,
+            hook_load_klbs: 240,
+            wob_klbs: 18,
+            spp_psi: 2850,
+            flow_in_gpm: 400,
+            rpm: 125,
+            flow_out_gpm: 400,
+            pit_volume_bbl: 620,
+            ...point(i),
+        };
+    });
+    holeDepth = telemetry[telemetry.length - 1].hole_depth_ft;
     return {
         metadata: {
             well_id: wellId,
             rig_id: rigId,
             window_start: new Date(start).toISOString(),
-            window_end: new Date(start + 5 * 60000).toISOString(),
-            interval_seconds: 10,
-            active_operation: activeOperation
+            window_end: new Date(end).toISOString(),
+            interval_seconds: INTERVAL_S,
+            active_operation: op,
         },
-        telemetry: points.map((pt, i) => ({
-            timestamp: new Date(start + i * 10000).toISOString(),
-            hole_depth_ft: pt.depth,
-            bit_depth_ft: pt.depth,
-            block_pos_ft: pt.block_pos,
-            hook_load_klbs: pt.hook_load ?? 240.0,
-            wob_klbs: pt.wob,
-            spp_psi: pt.spp ?? 2850,
-            flow_in_gpm: pt.flow,
-            rpm: pt.rpm
-        }))
+        telemetry,
     };
 }
 
-const payloads = [
-    makeWindow("drilling", [
-        { depth: 10000, wob: 15, rpm: 120, flow: 400, block_pos: 90 }
-    ]),
-    makeWindow("drilling", [
-        { depth: 10030, wob: 18, rpm: 125, flow: 405, block_pos: 60 }
-    ]),
-    makeWindow("connection", [
-        // Simulating multiple data points over 180 seconds with pumps off and slips set
-        { depth: 10060, wob: 0, rpm: 0, flow: 0, spp: 0, block_pos: 10 },
-        { depth: 10060, wob: 0, rpm: 0, flow: 0, spp: 0, block_pos: 10 },
-        { depth: 10060, wob: 0, rpm: 0, flow: 0, spp: 0, block_pos: 10 }
-    ])
-];
+const SCENARIOS = {
+    drilling_in_sop: () => makeWindow('drilling', 18, { rop: 90 }),
+    drilling_below_sop: () =>
+        makeWindow('drilling', 18, { rop: 12, point: () => ({ wob_klbs: 3, rpm: 14, flow_in_gpm: 90, flow_out_gpm: 90 }) }),
+    slow_connection: () =>
+        makeWindow('connection', 25, { point: () => ({ wob_klbs: 0, rpm: 0, flow_in_gpm: 0, flow_out_gpm: 0, spp_psi: 0 }) }),
+    kick_indicators: () =>
+        makeWindow('drilling', 12, {
+            rop: 90,
+            point: (i) => ({ flow_out_gpm: 400 + 6 * i, pit_volume_bbl: 620 + 0.8 * i, gas_units: 300 + 40 * i }),
+        }),
+};
 
-async function sendPayload(data, scenario) {
-    console.log(`\n[Simulator] Dispatching 5-minute window to ${AGENT_URL}. Scenario: ${scenario}`);
-    const postData = JSON.stringify(data);
-    const parsedUrl = new URL('/api/v1/telemetry', AGENT_URL);
-    const transport = parsedUrl.protocol === 'https:' ? https : http;
-
-    const headers = {
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(postData)
-    };
-    if (process.env.EDGE_API_KEY) {
-        headers['X-Edge-Key'] = process.env.EDGE_API_KEY;
-    }
-
-    const options = {
-        hostname: parsedUrl.hostname,
-        port: parsedUrl.port || (parsedUrl.protocol === 'https:' ? 443 : 80),
-        path: parsedUrl.pathname,
-        method: 'POST',
-        headers
-    };
-
-    return new Promise((resolve) => {
-        const req = transport.request(options, (res) => {
-            let body = '';
-            res.on('data', chunk => body += chunk);
-            res.on('end', () => {
-                console.log(`[Simulator] Agent Status: ${res.statusCode} | ${body}`);
-                resolve();
-            });
-        });
-        req.on('error', (e) => {
-            console.error(`Error: ${e.message}`);
-            resolve();
-        });
-        req.write(postData);
-        req.end();
-    });
-}
-
-async function runContinuous(intervalMs = 15000) {
-    console.log(`[Simulator] Starting continuous advancing-depth WITSML stream (interval=${intervalMs}ms)...`);
-    let depth = 10090;
-    let step = 0;
-    const cycle = [
-        { op: 'drilling', scenario: 'normal_drilling', wob: 18.5, rpm: 124, flow: 410, spp: 2875, block: 75, dDepth: 15 },
-        { op: 'drilling', scenario: 'normal_drilling', wob: 19.2, rpm: 128, flow: 415, spp: 2910, block: 60, dDepth: 15 },
-        { op: 'drilling', scenario: 'drilling_dysfunction_ilt', wob: 3.0, rpm: 14, flow: 90, spp: 1850, block: 45, dDepth: 2 },
-        { op: 'connection', scenario: 'connection_ilt', wob: 0, rpm: 0, flow: 0, spp: 0, block: 12, dDepth: 0 }
-    ];
-
-    while (true) {
-        const cfg = cycle[step % cycle.length];
-        depth += cfg.dDepth;
-        const pts = cfg.op === 'connection'
-            ? [
-                { depth, wob: 0, rpm: 0, flow: 0, spp: 0, block_pos: cfg.block },
-                { depth, wob: 0, rpm: 0, flow: 0, spp: 0, block_pos: cfg.block },
-                { depth, wob: 0, rpm: 0, flow: 0, spp: 0, block_pos: cfg.block }
-            ]
-            : [{ depth, wob: cfg.wob, rpm: cfg.rpm, flow: cfg.flow, spp: cfg.spp, block_pos: cfg.block }];
-
-        await sendPayload(makeWindow(cfg.op, pts), `${cfg.scenario} @ ${depth}ft`);
-        step++;
-        await new Promise(r => setTimeout(r, intervalMs));
+async function send(name) {
+    const body = SCENARIOS[name]();
+    const headers = { 'Content-Type': 'application/json' };
+    if (process.env.EDGE_API_KEY) headers['X-Edge-Key'] = process.env.EDGE_API_KEY;
+    try {
+        const res = await fetch(new URL('/api/v1/telemetry', AGENT_URL), { method: 'POST', headers, body: JSON.stringify(body) });
+        const text = await res.text();
+        console.log(`[sim] ${name}: HTTP ${res.status} ${text}`);
+    } catch (err) {
+        console.error(`[sim] ${name}: ${err.message}`);
     }
 }
 
-async function run() {
-    if (process.argv.includes('--continuous')) {
-        return runContinuous(Number(process.env.SIM_INTERVAL_MS) || 15000);
+async function main() {
+    const names = Object.keys(SCENARIOS);
+    if (!process.argv.includes('--continuous')) {
+        for (const name of names) await send(name);
+        return;
     }
-    console.log("[Simulator] Initializing Schema-Compliant WITSML Stream...");
-    await sendPayload(payloads[0], "normal_drilling");
-    await new Promise(r => setTimeout(r, 2000));
-    await sendPayload(payloads[1], "normal_drilling");
-    await new Promise(r => setTimeout(r, 2000));
-    await sendPayload(payloads[2], "ilt_connection");
+    const pause = Number(process.env.SIM_INTERVAL_MS) || 15000;
+    const cycle = ['drilling_in_sop', 'drilling_in_sop', 'drilling_below_sop', 'slow_connection'];
+    for (let i = 0; ; i++) {
+        await send(cycle[i % cycle.length]);
+        await new Promise((r) => setTimeout(r, pause));
+    }
 }
 
-if (require.main === module) {
-    run();
-}
+if (require.main === module) main();
 
-module.exports = { makeWindow, sendPayload };
+module.exports = { makeWindow, SCENARIOS };

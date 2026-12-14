@@ -1,88 +1,89 @@
+# Local demo stack. Secrets come from .env (copy .env.example and fill it in).
+# Only the agent's port is published on all interfaces; Prometheus, Grafana and
+# TimescaleDB are bound to localhost. Set EDGE_API_KEY before exposing port 3000.
+
 services:
   witsml-agent:
     build: .
     container_name: witsml-agent
-    restart: always
-    ports:
-      - "3000:3000"
+    restart: unless-stopped
+    env_file: .env
     environment:
-      - PORT=3000
-      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-}
-      - OLLAMA_HOST=http://host.docker.internal:11434
-      - DB_HOST=timescaledb
-      - DB_USER=postgres
-      - DB_PASSWORD=witsml_secure_pw
-      - DB_NAME=witsml_telemetry
+      DB_HOST: timescaledb
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      DATA_DIR: /usr/src/app/data
+    ports:
+      - '3000:3000'
     volumes:
-      - ./logs:/usr/src/app/logs
+      - agent_data:/usr/src/app/data
     depends_on:
-      - timescaledb
+      timescaledb:
+        condition: service_healthy
     extra_hosts:
-      - "host.docker.internal:host-gateway"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
+      - 'host.docker.internal:host-gateway'
 
   timescaledb:
-    image: timescale/timescaledb:latest-pg15
+    # Pinned to Postgres 15 so existing data volumes keep working.
+    image: timescale/timescaledb:2.28.3-pg15
     container_name: timescaledb
-    restart: always
+    restart: unless-stopped
     environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=witsml_secure_pw
-      - POSTGRES_DB=witsml_telemetry
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:-witsml_telemetry}
     ports:
-      - "127.0.0.1:5432:5432"
+      - '127.0.0.1:5432:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d witsml_telemetry"]
+      test: ['CMD-SHELL', 'pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-witsml_telemetry}']
       interval: 15s
       timeout: 5s
       retries: 5
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.17.0
     container_name: prometheus
-    restart: always
+    restart: unless-stopped
     ports:
-      - "9090:9090"
+      - '127.0.0.1:9090:9090'
     volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml
-      - ./alert.rules.yml:/etc/prometheus/alert.rules.yml
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alert.rules.yml:/etc/prometheus/alert.rules.yml:ro
       - prometheus_data:/prometheus
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/-/healthy || exit 1"]
+      test: ['CMD-SHELL', 'wget -qO- http://localhost:9090/-/healthy || exit 1']
       interval: 15s
       timeout: 5s
       retries: 3
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.3.3
     container_name: grafana
-    restart: always
+    restart: unless-stopped
     ports:
-      - "3001:3000"
+      - '127.0.0.1:3001:3000'
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=witsml_admin
-      - GF_USERS_ALLOW_SIGN_UP=false
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME:-witsml_telemetry}
     volumes:
       - grafana_data:/var/lib/grafana
-      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on:
       - prometheus
       - timescaledb
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health || exit 1"]
+      test: ['CMD-SHELL', 'wget -qO- http://localhost:3000/api/health || exit 1']
       interval: 15s
       timeout: 5s
       retries: 3
 
 volumes:
+  agent_data:
   pgdata:
   prometheus_data:
   grafana_data:

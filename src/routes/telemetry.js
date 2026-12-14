@@ -1,115 +1,68 @@
-const { saveTelemetryBatch } = require("../services/db");
+'use strict';
+
 const express = require('express');
-const { z } = require('zod');
-const { analyzeRigStateAsync } = require('../services/ai');
-const { telemetryIngestionCounter, telemetryPointsCounter } = require('../utils/metrics');
-const { parseWitsmlXmlToTelemetry } = require('../utils/witsml-xml');
-const { requireEdgeApiKey } = require('../utils/auth');
-const { edgeRateLimiter } = require('../utils/rate-limit');
+const { telemetrySchema, formatIssues } = require('../schemas');
+const { parseWitsmlXmlToTelemetry, WitsmlError } = require('../utils/witsml-xml');
 
-const router = express.Router();
-
-const telemetrySchema = z.object({
-    metadata: z.object({
-        well_id: z.string(),
-        rig_id: z.string(),
-        window_start: z.string().datetime(),
-        window_end: z.string().datetime(),
-        interval_seconds: z.number().int().positive(),
-        active_operation: z.string()
-    }),
-    telemetry: z.array(z.object({
-        timestamp: z.string().datetime(),
-        hole_depth_ft: z.number(),
-        bit_depth_ft: z.number(),
-        block_pos_ft: z.number(),
-        hook_load_klbs: z.number(),
-        wob_klbs: z.number(),
-        spp_psi: z.number(),
-        flow_in_gpm: z.number(),
-        rpm: z.number(),
-        flow_out_gpm: z.number().optional(),
-        pit_gain_bbl: z.number().optional(),
-        gas_units: z.number().optional(),
-        ecd_ppg: z.number().optional(),
-        torque_klbft: z.number().optional()
-    })).min(1)
-});
-
-async function ingestValidatedPayload(validatedData, res, sourceFormat = 'json') {
-    const { rig_id, well_id, active_operation } = validatedData.metadata;
-    console.log(`[Agent] Received ${sourceFormat.toUpperCase()} telemetry payload for ${rig_id} (${well_id})`);
-
-    telemetryIngestionCounter.inc({
-        rig_id,
-        well_id,
-        active_operation,
-        status: 'accepted'
-    });
-    telemetryPointsCounter.inc(
-        { rig_id, well_id },
-        validatedData.telemetry.length
-    );
-
-    await saveTelemetryBatch(rig_id, well_id, validatedData);
-    analyzeRigStateAsync(validatedData);
-
-    return res.status(202).json({
-        status: 'accepted',
-        format: sourceFormat,
-        message: 'Telemetry batch queued for AI analysis',
-        well_id,
-        rig_id,
-        points_ingested: validatedData.telemetry.length
-    });
+function summarize(assessment) {
+    return {
+        id: assessment.id,
+        actual_state: assessment.actual_state,
+        is_ilt: assessment.is_ilt,
+        ilt_duration_seconds: assessment.ilt_duration_seconds,
+        well_control_status: assessment.well_control_status,
+        narration_status: assessment.narration_status,
+    };
 }
 
-async function handleTelemetryIngestion(req, res) {
-    try {
-        const validatedData = telemetrySchema.parse(req.body);
-        return await ingestValidatedPayload(validatedData, res, 'json');
-    } catch (error) {
-        const rig_id = req.body?.metadata?.rig_id || 'unknown';
-        const well_id = req.body?.metadata?.well_id || 'unknown';
-        const active_operation = req.body?.metadata?.active_operation || 'unknown';
+function createTelemetryRouter({ pipeline, guards, metrics }) {
+    const router = express.Router();
 
-        if (error instanceof z.ZodError) {
-            telemetryIngestionCounter.inc({ rig_id, well_id, active_operation, status: 'validation_error' });
-            return res.status(400).json({ status: 'error', message: 'Invalid schema', issues: error.issues });
+    function rejectInvalid(res, body, issues) {
+        const rig = typeof body?.metadata?.rig_id === 'string' ? body.metadata.rig_id : 'unknown';
+        metrics.batchesTotal.inc({ rig_id: metrics.rigLabel(/^[\w.-]{1,50}$/.test(rig) ? rig : 'invalid'), status: 'validation_error' });
+        return res.status(400).json({ status: 'error', message: 'Invalid telemetry window', issues });
+    }
+
+    async function accept(res, payload, format, extra = {}) {
+        const { assessment } = await pipeline.ingest(payload);
+        return res.status(202).json({
+            status: 'accepted',
+            format,
+            rig_id: payload.metadata.rig_id,
+            well_id: payload.metadata.well_id,
+            points_ingested: payload.telemetry.length,
+            decision: summarize(assessment),
+            ...extra,
+        });
+    }
+
+    async function handleJson(req, res) {
+        const parsed = telemetrySchema.safeParse(req.body);
+        if (!parsed.success) return rejectInvalid(res, req.body, formatIssues(parsed.error));
+        return accept(res, parsed.data, 'json');
+    }
+
+    async function handleXml(req, res) {
+        let parsedXml;
+        try {
+            parsedXml = parseWitsmlXmlToTelemetry(typeof req.body === 'string' ? req.body : '', {
+                rigId: req.query.rig_id,
+                activeOperation: req.query.active_operation,
+            });
+        } catch (err) {
+            if (err instanceof WitsmlError) return rejectInvalid(res, null, [{ path: 'xml', message: err.message }]);
+            throw err;
         }
-        telemetryIngestionCounter.inc({ rig_id, well_id, active_operation, status: 'server_error' });
-        return res.status(500).json({ status: 'error', message: 'Server error' });
+        const parsed = telemetrySchema.safeParse(parsedXml.payload);
+        if (!parsed.success) return rejectInvalid(res, parsedXml.payload, formatIssues(parsed.error));
+        return accept(res, parsed.data, 'witsml_xml', { skipped_rows: parsedXml.skippedRows });
     }
+
+    router.post('/api/v1/telemetry', ...guards, express.json({ limit: '1mb' }), handleJson);
+    router.post('/api/witsml', ...guards, express.json({ limit: '1mb' }), handleJson);
+    router.post('/api/v1/witsml/xml', ...guards, express.text({ type: ['application/xml', 'text/xml'], limit: '2mb' }), handleXml);
+    return router;
 }
 
-async function handleWitsmlXmlIngestion(req, res) {
-    try {
-        const xmlBody = typeof req.body === 'string' ? req.body : req.body?.xml || '';
-        const parsedPayload = parseWitsmlXmlToTelemetry(xmlBody);
-        const validatedData = telemetrySchema.parse(parsedPayload);
-        return await ingestValidatedPayload(validatedData, res, 'witsml_xml');
-    } catch (error) {
-        telemetryIngestionCounter.inc({
-            rig_id: 'unknown',
-            well_id: 'unknown',
-            active_operation: 'unknown',
-            status: 'validation_error'
-        });
-        return res.status(400).json({
-            status: 'error',
-            message: error.message || 'Invalid WITSML XML payload'
-        });
-    }
-}
-
-router.post('/api/v1/telemetry', edgeRateLimiter, requireEdgeApiKey, handleTelemetryIngestion);
-router.post('/api/witsml', edgeRateLimiter, requireEdgeApiKey, handleTelemetryIngestion);
-router.post(
-    '/api/v1/witsml/xml',
-    edgeRateLimiter,
-    requireEdgeApiKey,
-    express.text({ type: ['application/xml', 'text/xml', 'text/plain'], limit: '2mb' }),
-    handleWitsmlXmlIngestion
-);
-
-module.exports = { router, telemetrySchema };
+module.exports = { createTelemetryRouter };

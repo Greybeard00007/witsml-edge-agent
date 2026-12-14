@@ -1,98 +1,74 @@
+'use strict';
+
 /**
- * Rig-to-Cloud Batch Replicator
- * Syncs incremental AI decisions and telemetry KPIs from the rig edge node
- * to an optional corporate cloud endpoint (CLOUD_SYNC_URL) with checkpointing.
+ * Rig-to-cloud replication of decisions.
+ *
+ * Reads decisions with id > checkpoint, oldest first, in pages, posts each page, and
+ * advances the checkpoint only after the endpoint accepts it. The checkpoint is persisted
+ * in DATA_DIR so a restart neither resends nor skips. Without CLOUD_SYNC_URL it is disabled
+ * and says so; it never reports records as synced when nothing was sent.
  */
 
-let lastSyncedDecisionId = 0;
-let lastSyncAt = null;
-let totalSyncedRecords = 0;
-let lastStatus = process.env.CLOUD_SYNC_URL ? 'idle' : 'disabled';
-let lastError = null;
+const fs = require('node:fs');
+const path = require('node:path');
 
-async function triggerCloudSync(fetchRecentDecisionsFn) {
-    const cloudUrl = process.env.CLOUD_SYNC_URL;
-    const decisions = typeof fetchRecentDecisionsFn === 'function'
-        ? await fetchRecentDecisionsFn({ limit: 100 })
-        : [];
-
-    const unsynced = decisions
-        .filter((d) => Number(d.id || 0) > lastSyncedDecisionId)
-        .sort((a, b) => Number(a.id) - Number(b.id));
-
-    if (!cloudUrl) {
-        lastStatus = 'local_checkpoint_only';
-        if (unsynced.length > 0) {
-            lastSyncedDecisionId = Number(unsynced[unsynced.length - 1].id);
-            totalSyncedRecords += unsynced.length;
-            lastSyncAt = new Date().toISOString();
-        }
-        return {
-            status: lastStatus,
-            records_synced: unsynced.length,
-            last_synced_decision_id: lastSyncedDecisionId,
-            last_sync_at: lastSyncAt
-        };
-    }
+function createCloudSync({ db, url, apiKey, dataDir, pageSize = 100, maxPages = 50, fetchImpl = fetch }) {
+    const file = path.join(dataDir, 'cloud-sync.json');
+    let state = { last_synced_decision_id: 0, total_synced_records: 0, last_sync_at: null };
+    let lastStatus = url ? 'idle' : 'disabled';
+    let lastError = null;
+    let running = false;
 
     try {
-        const res = await fetch(cloudUrl, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                ...(process.env.EDGE_API_KEY ? { 'X-Edge-Key': process.env.EDGE_API_KEY } : {})
-            },
-            body: JSON.stringify({
-                source: 'witsml-edge-agent',
-                synced_at: new Date().toISOString(),
-                records: unsynced
-            }),
-            signal: AbortSignal.timeout(5000)
-        });
-
-        if (!res.ok) {
-            throw new Error(`HTTP ${res.status}`);
-        }
-
-        if (unsynced.length > 0) {
-            lastSyncedDecisionId = Number(unsynced[unsynced.length - 1].id);
-            totalSyncedRecords += unsynced.length;
-        }
-        lastSyncAt = new Date().toISOString();
-        lastStatus = 'synced';
-        lastError = null;
-
-        return {
-            status: lastStatus,
-            records_synced: unsynced.length,
-            last_synced_decision_id: lastSyncedDecisionId,
-            last_sync_at: lastSyncAt
-        };
-    } catch (err) {
-        lastStatus = 'error';
-        lastError = err.message;
-        return {
-            status: lastStatus,
-            records_synced: 0,
-            last_synced_decision_id: lastSyncedDecisionId,
-            last_sync_at: lastSyncAt,
-            error: lastError
-        };
+        if (fs.existsSync(file)) state = { ...state, ...JSON.parse(fs.readFileSync(file, 'utf8')) };
+    } catch {
+        // start from zero if the checkpoint file is unreadable
     }
+
+    function save() {
+        fs.mkdirSync(dataDir, { recursive: true });
+        fs.writeFileSync(file, JSON.stringify(state, null, 2));
+    }
+
+    function status() {
+        return { enabled: Boolean(url), status: lastStatus, ...state, ...(lastError ? { last_error: lastError } : {}) };
+    }
+
+    async function trigger() {
+        if (!url) return { ...status(), records_synced: 0 };
+        if (running) return { ...status(), records_synced: 0, note: 'sync already running' };
+        running = true;
+        let synced = 0;
+        try {
+            for (let page = 0; page < maxPages; page++) {
+                const rows = await db.getDecisionsAfterId(state.last_synced_decision_id, pageSize);
+                if (rows.length === 0) break;
+                const res = await fetchImpl(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...(apiKey ? { 'X-Edge-Key': apiKey } : {}) },
+                    body: JSON.stringify({ source: 'witsml-edge-agent', synced_at: new Date().toISOString(), records: rows }),
+                    signal: AbortSignal.timeout(10000),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                state.last_synced_decision_id = Number(rows[rows.length - 1].id);
+                state.total_synced_records += rows.length;
+                state.last_sync_at = new Date().toISOString();
+                synced += rows.length;
+                save();
+                if (rows.length < pageSize) break;
+            }
+            lastStatus = 'synced';
+            lastError = null;
+        } catch (err) {
+            lastStatus = 'error';
+            lastError = err.message;
+        } finally {
+            running = false;
+        }
+        return { ...status(), records_synced: synced };
+    }
+
+    return { trigger, status };
 }
 
-function getCloudSyncStatus() {
-    return {
-        enabled: Boolean(process.env.CLOUD_SYNC_URL),
-        status: process.env.CLOUD_SYNC_URL ? lastStatus : (lastSyncAt ? lastStatus : 'disabled'),
-        last_synced_decision_id: lastSyncedDecisionId,
-        total_synced_records: totalSyncedRecords,
-        last_sync_at: lastSyncAt,
-        ...(lastError ? { last_error: lastError } : {})
-    };
-}
-
-module.exports = {
-    triggerCloudSync,
-    getCloudSyncStatus
-};
+module.exports = { createCloudSync };

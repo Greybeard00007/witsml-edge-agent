@@ -1,81 +1,66 @@
-const { alertWebhooksCounter } = require('./metrics');
+'use strict';
 
-const recentAlerts = [];
+/**
+ * Alert dispatch. Called with the deterministic assessment the moment a window is
+ * assessed, before any narration, so a well control flag never waits on a language model.
+ * Alert text is built from the rules' facts only.
+ */
+
 const MAX_RECENT_ALERTS = 50;
 
-function getRecentAlerts(limit = 20) {
-    const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), MAX_RECENT_ALERTS);
-    return recentAlerts.slice(0, safeLimit);
-}
+function createAlerter({ webhookUrl, minIltSeconds, metrics, fetchImpl = fetch }) {
+    const recent = [];
 
-async function dispatchIltAlert(decision) {
-    if (!decision) return null;
+    function list(limit) {
+        const n = Math.min(Math.max(Number.parseInt(limit, 10) || 20, 1), MAX_RECENT_ALERTS);
+        return recent.slice(0, n);
+    }
 
-    const isWellControl = Boolean(decision.well_control?.is_well_control_event) ||
-        decision.hydraulic_status === 'kick_warning' ||
-        decision.hydraulic_status === 'lost_circulation';
+    async function dispatch(a) {
+        const isWellControl = a.well_control?.is_well_control_event === true;
+        if (!isWellControl && (!a.is_ilt || a.ilt_duration_seconds < minIltSeconds)) return null;
 
-    const minSeconds = Number(process.env.ALERT_MIN_ILT_SECONDS) || 60;
-    const duration = Number(decision.ilt_duration_seconds) || 0;
-    if (!isWellControl && (!decision.is_ilt || duration < minSeconds)) return null;
+        const alert = {
+            event: isWellControl ? 'well_control_flag' : 'ilt_detected',
+            severity: isWellControl || a.ilt_duration_seconds >= 180 ? 'critical' : 'warning',
+            rig_id: a.rig_id,
+            well_id: a.well_id,
+            declared_op: a.declared_op,
+            actual_state: a.actual_state,
+            well_control_status: a.well_control_status,
+            ilt_duration_seconds: a.ilt_duration_seconds,
+            ilt_cost_usd: a.ilt_cost_usd,
+            message: isWellControl ? `${a.well_control.diagnostic_summary} | ${a.justification}` : a.justification,
+            timestamp: a.timestamp,
+            webhook_dispatched: false,
+        };
 
-    const alertEvent = {
-        event: isWellControl ? 'well_control_incident' : 'ilt_detected',
-        severity: isWellControl || duration >= 180 ? 'critical' : 'warning',
-        rig_id: decision.rig_id || 'unknown',
-        well_id: decision.well_id || 'unknown',
-        declared_op: decision.declared_op || 'unknown',
-        actual_state: decision.actual_state || 'unknown',
-        hydraulic_status: decision.hydraulic_status || 'normal',
-        ilt_duration_seconds: duration,
-        ilt_cost_usd: Number(decision.ilt_cost_usd) || 0,
-        confidence_score: decision.confidence_score,
-        justification: decision.well_control?.diagnostic_summary && isWellControl
-            ? `${decision.justification} | Well Control: ${decision.well_control.diagnostic_summary}`
-            : decision.justification,
-        timestamp: decision.timestamp || new Date().toISOString(),
-        webhook_dispatched: false
-    };
-
-    const webhookUrl = process.env.ALERT_WEBHOOK_URL;
-    if (webhookUrl) {
-        try {
-            const res = await fetch(webhookUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    text: `[WITSML ILT Alert] Rig ${alertEvent.rig_id} (${alertEvent.well_id}) - ${alertEvent.actual_state} (${duration}s ILT): ${alertEvent.justification}`,
-                    ...alertEvent
-                }),
-                signal: AbortSignal.timeout(4000)
-            });
-            alertEvent.webhook_dispatched = res.ok;
-            alertWebhooksCounter.inc({
-                rig_id: alertEvent.rig_id,
-                severity: alertEvent.severity,
-                status: res.ok ? 'sent' : 'http_error'
-            });
-        } catch (err) {
-            alertWebhooksCounter.inc({
-                rig_id: alertEvent.rig_id,
-                severity: alertEvent.severity,
-                status: 'network_error'
-            });
+        let outcome = 'logged_local';
+        if (webhookUrl) {
+            try {
+                const res = await fetchImpl(webhookUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        text: `[WITSML ${alert.event}] ${alert.rig_id} (${alert.well_id}): ${alert.message}`,
+                        ...alert,
+                    }),
+                    signal: AbortSignal.timeout(4000),
+                });
+                alert.webhook_dispatched = res.ok;
+                outcome = res.ok ? 'sent' : 'http_error';
+            } catch {
+                outcome = 'network_error';
+            }
         }
-    } else {
-        alertWebhooksCounter.inc({
-            rig_id: alertEvent.rig_id,
-            severity: alertEvent.severity,
-            status: 'logged_local'
-        });
+        metrics?.alertsTotal.inc({ severity: alert.severity, status: outcome });
+
+        recent.unshift(alert);
+        if (recent.length > MAX_RECENT_ALERTS) recent.pop();
+        return alert;
     }
 
-    recentAlerts.unshift(alertEvent);
-    if (recentAlerts.length > MAX_RECENT_ALERTS) {
-        recentAlerts.pop();
-    }
-
-    return alertEvent;
+    return { dispatch, list };
 }
 
-module.exports = { dispatchIltAlert, getRecentAlerts };
+module.exports = { createAlerter };
