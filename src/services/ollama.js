@@ -7,10 +7,12 @@
 
 const SYSTEM_PROMPT = [
     'You explain drilling performance checks to a driller.',
-    'You are given facts that have already been decided. Do not add, change or compute any number.',
-    'Reply with JSON only: {"verdict": "ilt" or "no_ilt", "narrative": "<at most two short sentences>"}.',
-    'verdict is "ilt" if the facts say the window was outside SOP, otherwise "no_ilt".',
-    'Only quote numbers exactly as they appear in the facts, with the same comparison direction.',
+    'The facts are already decided. Do not add, change or compute any number, and do not invent limits.',
+    'Reply with JSON only: {"verdict": "ilt" or "no_ilt", "narrative": "<one or two short sentences>"}.',
+    'verdict is "ilt" when the Result line says OUTSIDE SOP and "no_ilt" when it says WITHIN SOP.',
+    'If OUTSIDE SOP, name only the failed checks. If WITHIN SOP, say the window was within SOP.',
+    'If there is a well control flag, mention it as a separate warning.',
+    'Quote numbers exactly as written in the facts, with their units.',
 ].join(' ');
 
 function createOllamaGenerator({ baseUrl, model }) {

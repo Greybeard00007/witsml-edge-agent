@@ -119,3 +119,63 @@ describe('Narrator queue', () => {
         await n.idle();
     });
 });
+
+describe('Narrative checks: failures seen in the first qwen2.5:1.5b eval run', () => {
+    const conn = assess(makeWindow('connection', repeat(9, { wob_klbs: 0, rpm: 0, flow_in_gpm: 0 })));
+    const steady = assess(
+        makeWindow(
+            'drilling',
+            Array.from({ length: 12 }, (_, i) => ({ hole_depth_ft: 10000 + i * 0.25 }))
+        )
+    );
+
+    it('"not within the maximum ... outside SOP" on a short connection is rejected', () => {
+        const r = check(conn, {
+            verdict: 'no_ilt',
+            narrative:
+                'The connection time of 90 s is not within the maximum allowed 180 s, indicating it was outside the standard operating procedure.',
+        });
+        assert.equal(r.ok, false);
+    });
+
+    it('an invented limit with the wrong unit ("minimum 100 ft/hr") is rejected', () => {
+        const r = check(steady, {
+            verdict: 'no_ilt',
+            narrative: 'The measured ROP of 90 ft/hr is below the minimum required of 100 ft/hr.',
+        });
+        assert.equal(r.reason, 'ungrounded_number');
+    });
+
+    it('calling passed checks failed is rejected', () => {
+        const r = check(normal, { verdict: 'no_ilt', narrative: 'The window was outside the minimum RPM, flow, and WOB requirements.' });
+        assert.equal(r.ok, false);
+    });
+
+    it('a correct within-SOP sentence still passes', () => {
+        assert.deepEqual(
+            check(conn, {
+                verdict: 'no_ilt',
+                narrative: 'The connection took 90 s, within the 180 s maximum, so the window was within SOP.',
+            }),
+            {
+                ok: true,
+            }
+        );
+    });
+
+    it('"within SOP, but the minimum flow rate was not met" is rejected', () => {
+        const circ = assess(makeWindow('circulating', repeat(12, { wob_klbs: 0, rpm: 60 })));
+        const r = check(circ, {
+            verdict: 'no_ilt',
+            narrative: 'The flow rate check was WITHIN SOP, but the minimum flow rate was not met.',
+        });
+        assert.equal(r.reason, 'contradiction');
+    });
+
+    it('a narrative that leaves out a well control flag is rejected', () => {
+        const loss = assess(makeWindow('drilling', repeat(12, { flow_out_gpm: 360 })));
+        assert.equal(loss.well_control_status, 'lost_circulation');
+        const r = check(loss, { verdict: 'no_ilt', narrative: 'The drilling performance checks were within the specified limits.' });
+        assert.equal(r.reason, 'omitted_well_control');
+    });
+});

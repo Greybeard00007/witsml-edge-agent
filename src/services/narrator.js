@@ -8,8 +8,12 @@
  * from the facts. Its answer is accepted only if:
  *   1. it is well-formed JSON with a verdict and a narrative of sensible length,
  *   2. the verdict matches the rules' verdict,
- *   3. every number it quotes appears in the facts it was given,
- *   4. it doesn't flip the direction of any threshold comparison.
+ *   3. its wording agrees with the verdict ("outside SOP" only when the rules said so),
+ *   4. every number it quotes appears in the facts, with the same unit when it gives one,
+ *   5. it doesn't flip the direction of any threshold comparison, or call a passed check
+ *      failed (or a failed check passed).
+ * These checks catch the failure modes measured in eval/ (see eval/results). They reduce
+ * wrong narratives; they can't prove a narrative right, which is why it is advisory text.
  * Otherwise the narrative is discarded and the reason recorded. The model never changes
  * a decision, a number, or an alert.
  *
@@ -24,14 +28,21 @@ const MAX_NARRATIVE_CHARS = 500;
 
 /** The facts the model sees: plain sentences built from the assessment, nothing else. */
 function buildFacts(a) {
-    const facts = a.checks.map((c) => c.text);
-    facts.push(
-        a.is_ilt ? `Verdict: outside SOP for ${a.ilt_duration_seconds} s, costing about $${a.ilt_cost_usd}.` : 'Verdict: within SOP.'
-    );
+    const facts = [
+        a.is_ilt
+            ? `Result: OUTSIDE SOP for ${a.ilt_duration_seconds} s, costing about $${a.ilt_cost_usd}.`
+            : 'Result: WITHIN SOP, no lost time.',
+    ];
+    const passed = a.checks.filter((c) => c.ok);
+    const failed = a.checks.filter((c) => !c.ok);
+    if (failed.length) facts.push(`Failed checks: ${failed.map((c) => c.text).join('; ')}.`);
+    if (passed.length) facts.push(`Passed checks: ${passed.map((c) => c.text).join('; ')}.`);
+    if (a.checks.length === 0) facts.push(`No SOP time rule applies to ${a.declared_op}.`);
     if (a.well_control_status !== 'normal') {
-        facts.push(`Well control flag: ${a.well_control_status}. ${a.well_control.diagnostic_summary}`);
+        facts.push(
+            `Separate well control flag (not part of the SOP result): ${a.well_control_status}. ${a.well_control.diagnostic_summary}.`
+        );
     }
-    if (a.rop_fphr !== null) facts.push(`Measured ROP ${a.rop_fphr} ft/hr.`);
     return facts;
 }
 
@@ -42,6 +53,35 @@ function numbersIn(text) {
 function isGrounded(n, factNumbers) {
     return factNumbers.some((f) => Math.abs(n - f) <= Math.max(0.051, Math.abs(f) * 0.005) || Math.round(f) === n);
 }
+
+const UNIT_ALIASES = { seconds: 's', second: 's', sec: 's', secs: 's', 'ft/h': 'ft/hr' };
+const PAIR_RE = /(-?\$?\d[\d,]*(?:\.\d+)?)\s*(klbs|rpm|gpm|ft\/hr|ft\/h|bbl|psi|ppg|units|seconds|second|secs|sec|s)\b/gi;
+
+/** (number, unit) pairs, e.g. "90 ft/hr" gives { n: 90, unit: 'ft/hr' }. */
+function pairsIn(text) {
+    return [...String(text).matchAll(PAIR_RE)].map((m) => ({
+        n: Number(m[1].replace(/[$,]/g, '')),
+        unit: UNIT_ALIASES[m[2].toLowerCase()] || m[2].toLowerCase(),
+    }));
+}
+
+const WELL_CONTROL_RE = /\b(kick|influx|loss(es)?|lost circulation|well control|flow out|pit|washout|pack-?off|ecd)\b/i;
+const OUTSIDE_RE = /\b(outside|not within|violat\w*|non-?compliant)\b/i;
+const WITHIN_RE = /(?<!not )\bwithin\b|\bcompliant\b|\bno lost time\b/i;
+const CHECK_WORDS = {
+    WOB: /\b(wob|weight on bit)\b/i,
+    RPM: /\b(rpm|rotary speed)\b/i,
+    Flow: /\bflow\b(?! out)/i,
+    'Connection time': /\bconnection\b/i,
+};
+const BAD_FOR = {
+    min: /\b(below|less than|under|insufficient|too low|short of|not (been )?met|not meet|fail\w*|outside)\b/i,
+    max: /\b(exceed\w*|over|longer than|too long|outside|above)\b/i,
+};
+const GOOD_FOR = {
+    min: /(?<!not )(?<!not been )\b(meets?|met)\b|\b(above|satisf\w*|sufficient)\b/i,
+    max: /\b(within|under|below|less than|shorter than)\b/i,
+};
 
 function sentences(text) {
     return String(text)
@@ -59,25 +99,41 @@ function checkNarrative(output, assessment, facts) {
     }
     if ((verdict === 'ilt') !== assessment.is_ilt) return { ok: false, reason: 'verdict_mismatch' };
 
-    const factNumbers = numbersIn(facts.join(' '));
-    const ungrounded = numbersIn(narrative).filter((n) => !isGrounded(n, factNumbers));
-    if (ungrounded.length > 0) return { ok: false, reason: 'ungrounded_number' };
+    if (assessment.well_control_status !== 'normal' && !WELL_CONTROL_RE.test(narrative)) {
+        return { ok: false, reason: 'omitted_well_control' };
+    }
+
+    const outside = OUTSIDE_RE.test(narrative);
+    const within = WITHIN_RE.test(narrative);
+    if ((!assessment.is_ilt && outside) || (assessment.is_ilt && within && !outside)) {
+        return { ok: false, reason: 'verdict_mismatch' };
+    }
+
+    const factText = facts.join(' ');
+    const factNumbers = numbersIn(factText);
+    if (numbersIn(narrative).some((n) => !isGrounded(n, factNumbers))) return { ok: false, reason: 'ungrounded_number' };
+    const factPairs = pairsIn(factText);
+    if (pairsIn(narrative).some((p) => !factPairs.some((f) => f.unit === p.unit && isGrounded(p.n, [f.n])))) {
+        return { ok: false, reason: 'ungrounded_number' };
+    }
 
     for (const check of assessment.checks) {
+        const nameRe = CHECK_WORDS[check.name];
         for (const sentence of sentences(narrative)) {
+            if (nameRe && nameRe.test(sentence)) {
+                const bad = BAD_FOR[check.kind].test(sentence);
+                const good = GOOD_FOR[check.kind].test(sentence);
+                if ((check.ok && bad && !good) || (!check.ok && good && !bad)) return { ok: false, reason: 'contradiction' };
+            }
+            // Numeric direction: value and threshold quoted together with the wrong comparison.
             const nums = numbersIn(sentence);
-            const mentionsValue = nums.some((n) => isGrounded(n, [check.value]));
-            const mentionsThreshold = nums.some((n) => isGrounded(n, [check.threshold]));
-            if (!mentionsValue || !mentionsThreshold) continue;
+            if (!nums.some((n) => isGrounded(n, [check.value])) || !nums.some((n) => isGrounded(n, [check.threshold]))) continue;
             const saysBelow = BELOW_RE.test(sentence);
             const saysAbove = ABOVE_RE.test(sentence);
-            // For a minimum, "ok" means at/above; for a maximum, "ok" means at/below.
             const okDirectionAbove = check.kind === 'min';
             const claimsOk = okDirectionAbove ? saysAbove && !saysBelow : saysBelow && !saysAbove;
             const claimsBad = okDirectionAbove ? saysBelow && !saysAbove : saysAbove && !saysBelow;
-            if ((check.ok && claimsBad) || (!check.ok && claimsOk)) {
-                return { ok: false, reason: 'contradiction' };
-            }
+            if ((check.ok && claimsBad) || (!check.ok && claimsOk)) return { ok: false, reason: 'contradiction' };
         }
     }
     return { ok: true };
