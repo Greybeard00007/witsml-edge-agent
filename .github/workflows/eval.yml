@@ -1,0 +1,46 @@
+name: Narration eval
+
+# The model eval as a regression gate. It needs Ollama and a ~1 GB model, so it runs
+# only when something that shapes narration changes, or by hand.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/services/narrator.js'
+      - 'src/services/ollama.js'
+      - 'eval/**'
+      - '.github/workflows/eval.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODEL: qwen2.5:1.5b
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Install Ollama and pull the model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          (ollama serve > /tmp/ollama.log 2>&1 &)
+          for i in $(seq 30); do curl -sf http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
+          ollama pull "$MODEL"
+      - name: Run the eval and gate it against the committed baseline
+        env:
+          EVAL_HOST_NOTE: 'GitHub Actions ubuntu-latest, CPU'
+        run: >
+          node eval/run-eval.js --model "$MODEL" --out-dir /tmp/eval
+          --baseline eval/results/qwen2.5_1.5b.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: /tmp/eval/

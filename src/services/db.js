@@ -18,7 +18,8 @@ const DECISION_COLUMNS = `id, timestamp, window_start, rig_id, well_id, declared
     rop_fphr::float AS rop_fphr, mse_psi::float AS mse_psi, mse_ratio::float AS mse_ratio,
     hydraulic_status, well_control_status, stick_slip_index::float AS stick_slip_index,
     vibration_status, tripping_speed_fpm::float AS trip_speed_fpm,
-    narrative, narration_status, narration_model, narration_latency_ms`;
+    narrative, narration_status, narration_model, narration_latency_ms,
+    narration_prompt_version, narration_prompt_tokens, narration_completion_tokens`;
 
 function clampInt(value, fallback, min, max) {
     const n = Number.parseInt(value, 10);
@@ -100,9 +101,20 @@ function createDb(pool) {
     async function updateNarration(id, timestamp, n) {
         await pool.query(
             `UPDATE ai_decisions
-                SET narrative = $3, narration_status = $4, narration_model = $5, narration_latency_ms = $6
+                SET narrative = $3, narration_status = $4, narration_model = $5, narration_latency_ms = $6,
+                    narration_prompt_version = $7, narration_prompt_tokens = $8, narration_completion_tokens = $9
               WHERE id = $1 AND timestamp = $2`,
-            [id, timestamp, n.narrative, n.status, n.model, n.latency_ms]
+            [
+                id,
+                timestamp,
+                n.narrative,
+                n.status,
+                n.model,
+                n.latency_ms,
+                n.prompt_version ?? null,
+                n.prompt_tokens ?? null,
+                n.completion_tokens ?? null,
+            ]
         );
     }
 

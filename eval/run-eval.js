@@ -4,6 +4,11 @@
  * Evaluation: rules against hand-worked labels, and LLM narration against the checks.
  *
  *   node eval/run-eval.js [--model qwen2.5:1.5b] [--base-url http://127.0.0.1:11434] [--rules-only]
+ *                         [--baseline eval/results/qwen2.5_1.5b.json] [--out-dir DIR]
+ *
+ * With --baseline it is a gate: exits 1 if any rule label fails, or if holdout acceptance
+ * falls more than GATE_DROP_POINTS below the baseline's. One holdout case is 8.3 points,
+ * so a single case of run-to-run model variation passes and two do not.
  *
  * For every labelled case it records whether the rules got it right (they must, every time),
  * then asks the model to narrate and records accepted / rejected (and why) / timeout, latency
@@ -17,13 +22,31 @@ const { DEFAULT_SOP } = require('../src/config');
 const { telemetrySchema } = require('../src/schemas');
 const { buildAssessment } = require('../src/services/assessment');
 const { buildFacts, checkNarrative } = require('../src/services/narrator');
-const { createOllamaGenerator } = require('../src/services/ollama');
+const { createOllamaGenerator, PROMPT_VERSION } = require('../src/services/ollama');
 const { createWellControlState } = require('../src/utils/wellcontrol');
 const { createTrendState } = require('../src/utils/drilling-trends');
 
 function arg(name, fallback) {
     const i = process.argv.indexOf(`--${name}`);
     return i > -1 ? process.argv[i + 1] : fallback;
+}
+
+const GATE_DROP_POINTS = 10;
+
+/** Compare a run's summary with a baseline summary. Returns the list of failures. */
+function gate(summary, baseline) {
+    const failures = [];
+    if (summary.rules_correct !== summary.cases) {
+        failures.push(`rules matched ${summary.rules_correct}/${summary.cases} labels`);
+    }
+    for (const set of ['dev', 'holdout']) {
+        const now = summary.by_set[set]?.accepted_rate;
+        const was = baseline.by_set?.[set]?.accepted_rate;
+        if (set === 'holdout' && now !== undefined && was !== undefined && (was - now) * 100 > GATE_DROP_POINTS) {
+            failures.push(`holdout acceptance fell from ${(was * 100).toFixed(0)} % to ${(now * 100).toFixed(0)} %`);
+        }
+    }
+    return failures;
 }
 
 function percentile(values, p) {
@@ -99,6 +122,7 @@ async function main() {
     );
     const summary = {
         model,
+        prompt_version: PROMPT_VERSION,
         run_at: new Date().toISOString(),
         host: arg('host-note', process.env.EVAL_HOST_NOTE || 'not recorded'),
         cases: results.length,
@@ -118,14 +142,14 @@ async function main() {
         },
     };
 
-    const outDir = path.join(__dirname, 'results');
+    const outDir = arg('out-dir', path.join(__dirname, 'results'));
     fs.mkdirSync(outDir, { recursive: true });
     const base = path.join(outDir, model.replace(/[^\w.-]+/g, '_'));
     fs.writeFileSync(`${base}.json`, JSON.stringify({ summary, results }, null, 2) + '\n');
     const md = [
         `# Eval: ${model}`,
         '',
-        `Run ${summary.run_at}. ${summary.cases} labelled windows. Rules matched the hand-worked label in ${rulesPass}/${rows.length}.`,
+        `Run ${summary.run_at}, prompt version \`${PROMPT_VERSION}\`. ${summary.cases} labelled windows. Rules matched the hand-worked label in ${rulesPass}/${rows.length}.`,
         '',
         'The narrative checks were tuned on the dev set. The holdout set was written afterwards and never used for tuning.',
         '',
@@ -151,6 +175,17 @@ async function main() {
     ].join('\n');
     fs.writeFileSync(`${base}.md`, md);
     console.log(`\n${JSON.stringify(summary, null, 2)}\nWrote ${base}.json and ${base}.md`);
+
+    const baselinePath = arg('baseline', null);
+    if (baselinePath) {
+        const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8')).summary;
+        const failures = gate(summary, baseline);
+        if (failures.length) {
+            console.error(`\nEVAL GATE FAILED against ${baselinePath}:\n  ${failures.join('\n  ')}`);
+            process.exit(1);
+        }
+        console.log(`\nEval gate passed against ${baselinePath}.`);
+    }
 }
 
 if (require.main === module) {
@@ -160,4 +195,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { evaluateRules };
+module.exports = { evaluateRules, gate, GATE_DROP_POINTS };

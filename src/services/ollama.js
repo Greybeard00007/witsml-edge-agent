@@ -5,6 +5,9 @@
  * The facts are the only content the model sees; telemetry free text never reaches it.
  */
 
+const crypto = require('node:crypto');
+const { FACTS_TEMPLATE_ID } = require('./narrator');
+
 const SYSTEM_PROMPT = [
     'You explain drilling performance checks to a driller.',
     'The facts are already decided. Do not add, change or compute any number, and do not invent limits.',
@@ -14,6 +17,13 @@ const SYSTEM_PROMPT = [
     'If there is a well control flag, mention it as a separate warning.',
     'Quote numbers exactly as written in the facts, with their units.',
 ].join(' ');
+
+/**
+ * Short hash of everything that shapes what the model is asked: the system prompt and
+ * the facts template. Stored with every narration, so any narrative can be traced to
+ * the exact prompt that produced it.
+ */
+const PROMPT_VERSION = crypto.createHash('sha256').update(`${SYSTEM_PROMPT}\n${FACTS_TEMPLATE_ID}`).digest('hex').slice(0, 12);
 
 function createOllamaGenerator({ baseUrl, model }) {
     return async function generate(facts, signal) {
@@ -41,7 +51,12 @@ function createOllamaGenerator({ baseUrl, model }) {
         } catch {
             output = null;
         }
-        return { output, prompt_tokens: body.prompt_eval_count, completion_tokens: body.eval_count };
+        return {
+            output,
+            prompt_version: PROMPT_VERSION,
+            prompt_tokens: body.prompt_eval_count ?? null,
+            completion_tokens: body.eval_count ?? null,
+        };
     };
 }
 
@@ -57,4 +72,4 @@ async function checkOllamaHealth({ baseUrl, model }) {
     }
 }
 
-module.exports = { createOllamaGenerator, checkOllamaHealth, SYSTEM_PROMPT };
+module.exports = { createOllamaGenerator, checkOllamaHealth, SYSTEM_PROMPT, PROMPT_VERSION };

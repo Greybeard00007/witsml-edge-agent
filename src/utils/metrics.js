@@ -49,6 +49,7 @@ function createMetrics({ maxRigs = 100 } = {}) {
             buckets: [0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60],
         }),
         narrationsTotal: m(client.Counter, 'witsml_narrations_total', 'Narration outcomes', ['status']),
+        narrationTokens: m(client.Counter, 'witsml_narration_tokens_total', 'Tokens used by narration calls', ['kind']),
         narrationQueueDepth: m(client.Gauge, 'witsml_narration_queue_depth', 'Windows waiting for or in narration'),
         spoolPending: m(client.Gauge, 'witsml_edge_spool_pending', 'Records waiting in the edge spool'),
         alertsTotal: m(client.Counter, 'witsml_alert_events_total', 'Alerts raised', ['severity', 'status']),

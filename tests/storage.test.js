@@ -134,7 +134,7 @@ describe('Database layer (fake pool, SQL inspected)', () => {
 
     it('the real migrations exist and 002 makes ROP/MSE nullable', () => {
         const files = fs.readdirSync(path.join(__dirname, '..', 'migrations'));
-        assert.deepEqual(files, ['001_init.sql', '002_rules_and_narration.sql']);
+        assert.deepEqual(files, ['001_init.sql', '002_rules_and_narration.sql', '003_narration_prompt_and_tokens.sql']);
         const m2 = fs.readFileSync(path.join(__dirname, '..', 'migrations', '002_rules_and_narration.sql'), 'utf8');
         assert.match(m2, /rop_fphr DROP DEFAULT/);
     });

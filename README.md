@@ -48,21 +48,23 @@ The model sees only sentences built from the rules' output (the result, failed a
 4. it leaves out a well control flag,
 5. it is malformed, empty or too long, or the call times out.
 
-Accepted and rejected outcomes are both stored (`narration_status`), streamed and written to the audit log.
+Accepted and rejected outcomes are both stored (`narration_status`), streamed and written to the audit log. Each also records the prompt version (a hash of the system prompt and the facts template) and the prompt and completion tokens (`witsml_narration_tokens_total`). After 3 timeouts in a row narration pauses for 5 minutes (`skipped_circuit_open`), so a hung model can't cost a timeout on every window.
 
 ### Eval
 
-`npm run eval` runs 36 labelled windows through the rules and the model. The labels were worked out by hand. The narrative checks were tuned on 24 of them (dev); the other 12 (holdout) were written afterwards and never used for tuning. Results for `qwen2.5:1.5b` on a laptop CPU (Intel i7-1165G7, 16 GB, no GPU), 2026-12-14:
+`npm run eval` runs 36 labelled windows through the rules and the model. The labels were worked out by hand. The narrative checks were tuned on 24 of them (dev); the other 12 (holdout) were written afterwards and never used for tuning. Results for `qwen2.5:1.5b` on a laptop CPU (Intel i7-1165G7, 16 GB, no GPU), 2026-12-15, prompt version `7e4f2706f8cf`:
 
 |                                        | Dev (24)  | Holdout (12) |
 | -------------------------------------- | --------- | ------------ |
 | Rules match the hand-worked label      | 24        | 12           |
-| Narratives accepted                    | 19 (79 %) | 9 (75 %)     |
-| Rejected: left out a well control flag | 2         | 3            |
+| Narratives accepted                    | 19 (79 %) | 8 (67 %)     |
+| Rejected: left out a well control flag | 2         | 4            |
 | Rejected: verdict wording disagreed    | 2         | 0            |
 | Rejected: contradiction                | 1         | 0            |
 
-Latency after the first call: p50 1.9 s, p95 4.4 s. About 220 prompt and 36 completion tokens per call. The full per-case table, including every model answer, is in [eval/results/qwen2.5_1.5b.md](eval/results/qwen2.5_1.5b.md).
+Latency after the first call: p50 1.9 s, p95 3.5 s. About 218 prompt and 34 completion tokens per call.
+
+**The model is not perfectly repeatable, even at temperature 0 on CPU.** The previous run, on 2026-12-14, accepted 9 holdout narratives. In this run one holdout case (`h-drill-wob-low-kick`) came back shorter and left out the kick warning, and the check rejected it. Every earlier narrative still gets the same verdict from the current checks. Treat a one-case difference as noise; the 10-point eval gate is set wider than that. The full per-case table, including every model answer, is in [eval/results/qwen2.5_1.5b.md](eval/results/qwen2.5_1.5b.md).
 
 What the eval does not show: the checks reduce wrong narratives, they can't prove one right. Some accepted text is vague (for example, "the well control flag was a separate warning"), and trips get described as "drilling performance checks". The first run, before the checks were tightened, accepted 8 narratives of which several were false. That run is why checks 1, 3 and 4 exist.
 
