@@ -35,7 +35,7 @@ Same harness, same prompt (version `7e4f2706f8cf`), same laptop CPU:
 | `qwen2.5:3b`             | 20                | 10                    | verdict wording, flag left out (3 each) | 5.8 s | 8.1 s | 11.4 s     | 53         |
 | `llama3.2:3b`            | 12                | 5                     | verdict wording disagreed (13)          | 4.4 s | 6.5 s | 10.2 s     | 36         |
 
-`qwen2.5:1.5b` stays the default: it has the lowest latency, and its acceptance is within 3 narratives of the 3B Qwen. `llama3.2:3b` is worse on both counts. All of these are acceptance rates; false accepts aren't labelled yet, so none of them is an accuracy figure.
+`qwen2.5:1.5b` stays the default: it has the lowest latency. The 3B Qwen first seemed to accept 3 more narratives, but 4 of its accepted answers denied a kick that the rules had flagged. After the check was tightened to require a raised flag to be named and never denied, the counts are 25 (1.5B), 26 (3B Qwen) and 16 (Llama). `llama3.2:3b` is worse on both counts. All of these are acceptance rates; false accepts aren't labelled yet, so none of them is an accuracy figure.
 
 ## Consequences
 

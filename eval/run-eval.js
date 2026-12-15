@@ -5,6 +5,12 @@
  *
  *   node eval/run-eval.js [--model qwen2.5:1.5b] [--base-url http://127.0.0.1:11434] [--rules-only]
  *                         [--baseline eval/results/qwen2.5_1.5b.json] [--out-dir DIR]
+ *   node eval/run-eval.js --regrade eval/results/<model>.json
+ *
+ * --regrade re-checks the stored accepted narratives with the current checks, without
+ * calling a model, and prints which ones would now be rejected. Use it when a check is
+ * tightened: it separates the effect of the check from run-to-run model variation.
+ * It only re-checks accepted rows; a rejected row's verdict field isn't stored.
  *
  * With --baseline it is a gate: exits 1 if any rule label fails, or if holdout acceptance
  * falls more than GATE_DROP_POINTS below the baseline's. One holdout case is 8.3 points,
@@ -76,7 +82,25 @@ function evaluateRules() {
     });
 }
 
+function regrade(file) {
+    const { results } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const byId = Object.fromEntries(evaluateRules().map((r) => [r.id, r]));
+    const changed = [];
+    for (const r of results.filter((x) => x.status === 'accepted')) {
+        const a = byId[r.id].assessment;
+        const check = checkNarrative({ verdict: a.is_ilt ? 'ilt' : 'no_ilt', narrative: r.narrative }, a, buildFacts(a));
+        if (!check.ok) changed.push({ id: r.id, set: r.set, now: `rejected_${check.reason}`, narrative: r.narrative });
+    }
+    return { accepted_before: results.filter((x) => x.status === 'accepted').length, changed };
+}
+
 async function main() {
+    const regradeFile = arg('regrade', null);
+    if (regradeFile) {
+        const out = regrade(regradeFile);
+        console.log(JSON.stringify(out, null, 2));
+        return;
+    }
     const model = arg('model', process.env.OLLAMA_MODEL_NAME || 'qwen2.5:1.5b');
     const baseUrl = arg('base-url', process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434');
     const timeoutMs = Number(arg('timeout-ms', 60000));
@@ -195,4 +219,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { evaluateRules, gate, GATE_DROP_POINTS };
+module.exports = { evaluateRules, gate, regrade, GATE_DROP_POINTS };
