@@ -1,0 +1,482 @@
+{
+  "summary": {
+    "model": "llama3.2:3b",
+    "prompt_version": "7e4f2706f8cf",
+    "run_at": "2026-12-15T12:51:49.498Z",
+    "host": "laptop, Intel i7-1165G7 (4 cores), 16 GB RAM, integrated graphics: Ollama on CPU",
+    "cases": 36,
+    "rules_correct": 36,
+    "narration": {
+      "accepted": 17,
+      "rejected_verdict_mismatch": 13,
+      "rejected_omitted_well_control": 5,
+      "rejected_ungrounded_number": 1
+    },
+    "by_set": {
+      "dev": {
+        "cases": 24,
+        "narration": {
+          "accepted": 12,
+          "rejected_verdict_mismatch": 8,
+          "rejected_omitted_well_control": 4
+        },
+        "accepted_rate": 0.5
+      },
+      "holdout": {
+        "cases": 12,
+        "narration": {
+          "accepted": 5,
+          "rejected_verdict_mismatch": 5,
+          "rejected_omitted_well_control": 1,
+          "rejected_ungrounded_number": 1
+        },
+        "accepted_rate": 0.417
+      }
+    },
+    "accepted_rate": 0.472,
+    "latency_ms": {
+      "first_call": 10161,
+      "p50": 4378,
+      "p95": 6473,
+      "max": 8345
+    },
+    "mean_tokens": {
+      "prompt": 223,
+      "completion": 36
+    }
+  },
+  "results": [
+    {
+      "id": "drill-in-sop",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 10161,
+      "tokens": {
+        "prompt": 221,
+        "completion": 29
+      },
+      "narrative": "Drilling performance checks were within SOP. No lost time."
+    },
+    {
+      "id": "drill-in-sop-at-minimums",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 3321,
+      "tokens": {
+        "prompt": 221,
+        "completion": 26
+      },
+      "narrative": "All checks within SOP, no lost time."
+    },
+    {
+      "id": "drill-low-wob",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 4496,
+      "tokens": {
+        "prompt": 230,
+        "completion": 34
+      },
+      "narrative": "The drilling window was within SOP. Well control flag: 180 s outside SOP."
+    },
+    {
+      "id": "drill-low-rpm",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 4849,
+      "tokens": {
+        "prompt": 230,
+        "completion": 38
+      },
+      "narrative": "The drilling window was within SOP. Well control flag: 300 s outside SOP, costing $250."
+    },
+    {
+      "id": "drill-low-flow",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 4892,
+      "tokens": {
+        "prompt": 230,
+        "completion": 38
+      },
+      "narrative": "The drilling window was within SOP. Well control flag: 120 s outside SOP, costing $100."
+    },
+    {
+      "id": "drill-all-low",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 8345,
+      "tokens": {
+        "prompt": 226,
+        "completion": 73
+      },
+      "narrative": "Failed drilling performance checks: WOB 2 klbs is < minimum 5 klbs, RPM 10 rpm is < minimum 20 rpm, Flow 50 gpm is < minimum 100 gpm. Well control flag: YES"
+    },
+    {
+      "id": "drill-just-below-wob",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 5427,
+      "tokens": {
+        "prompt": 232,
+        "completion": 44
+      },
+      "narrative": "The drilling window was within SOP. Well control flag: WOB 4.9 klbs is < minimum 5 klbs."
+    },
+    {
+      "id": "drill-long-window-low",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 4561,
+      "tokens": {
+        "prompt": 232,
+        "completion": 35
+      },
+      "narrative": "The drilling window was within SOP. Well control flag: 3600 s outside SOP."
+    },
+    {
+      "id": "conn-short",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 3479,
+      "tokens": {
+        "prompt": 195,
+        "completion": 29
+      },
+      "narrative": "The well was within SOP. No lost time was recorded."
+    },
+    {
+      "id": "conn-at-limit",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 3400,
+      "tokens": {
+        "prompt": 195,
+        "completion": 31
+      },
+      "narrative": "The well control window was within SOP. No lost time was recorded."
+    },
+    {
+      "id": "conn-slow-70s",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 3729,
+      "tokens": {
+        "prompt": 202,
+        "completion": 32
+      },
+      "narrative": "Connection time exceeded maximum allowed time of 180 s."
+    },
+    {
+      "id": "conn-slow-420s",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 4100,
+      "tokens": {
+        "prompt": 200,
+        "completion": 36
+      },
+      "narrative": "Failed checks: Connection time > 180 s, Cost > $350."
+    },
+    {
+      "id": "circ-ok",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 3455,
+      "tokens": {
+        "prompt": 196,
+        "completion": 30
+      },
+      "narrative": "The drilling performance checks were within SOP. No issues were identified."
+    },
+    {
+      "id": "circ-low-flow",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 4180,
+      "tokens": {
+        "prompt": 201,
+        "completion": 36
+      },
+      "narrative": "The drilling window was within SOP. Flow rate was within minimum requirement of 100 gpm."
+    },
+    {
+      "id": "trip-out-normal",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 3923,
+      "tokens": {
+        "prompt": 189,
+        "completion": 35
+      },
+      "narrative": "No No SOP time rule applies to trip_out, Result within SOP, no lost time."
+    },
+    {
+      "id": "kick-flow-delta",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_omitted_well_control",
+      "latency_ms": 4299,
+      "tokens": {
+        "prompt": 252,
+        "completion": 30
+      },
+      "narrative": "The drilling window was within SOP. No lost time was recorded."
+    },
+    {
+      "id": "kick-pit-gain",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_omitted_well_control",
+      "latency_ms": 3621,
+      "tokens": {
+        "prompt": 254,
+        "completion": 32
+      },
+      "narrative": "The drilling window was within SOP parameters. No ilt conditions were met."
+    },
+    {
+      "id": "kick-pumps-off-flow",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 4068,
+      "tokens": {
+        "prompt": 243,
+        "completion": 31
+      },
+      "narrative": "The well control window was within SOP. No lost time was recorded."
+    },
+    {
+      "id": "kick-while-below-sop",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 6403,
+      "tokens": {
+        "prompt": 261,
+        "completion": 50
+      },
+      "narrative": "The drilling window was within SOP. The well control flag indicates a kick warning, with a flow out exceeding flow in by 40 gpm (limit 25)."
+    },
+    {
+      "id": "pit-volume-steady",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 4601,
+      "tokens": {
+        "prompt": 221,
+        "completion": 38
+      },
+      "narrative": "Drilling performance is within SOP. No ilt conditions were met, but no lost time was incurred."
+    },
+    {
+      "id": "loss-flow",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_omitted_well_control",
+      "latency_ms": 3583,
+      "tokens": {
+        "prompt": 254,
+        "completion": 30
+      },
+      "narrative": "The drilling window was within SOP. No lost time was lost."
+    },
+    {
+      "id": "loss-pit",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_omitted_well_control",
+      "latency_ms": 3690,
+      "tokens": {
+        "prompt": 231,
+        "completion": 29
+      },
+      "narrative": "The window was within SOP. No lost time was lost."
+    },
+    {
+      "id": "small-gain-under-alarm",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 4506,
+      "tokens": {
+        "prompt": 221,
+        "completion": 38
+      },
+      "narrative": "Drilling performance is within SOP. No ilt conditions were met, but no lost time was incurred."
+    },
+    {
+      "id": "conn-slow-and-flowing",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 4378,
+      "tokens": {
+        "prompt": 250,
+        "completion": 32
+      },
+      "narrative": "The well control window was within SOP. Well control flag: kick_warning."
+    },
+    {
+      "id": "h-drill-ok-5s",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 4746,
+      "tokens": {
+        "prompt": 221,
+        "completion": 38
+      },
+      "narrative": "Drilling performance is within SOP. No ilt conditions were met, but no lost time was incurred."
+    },
+    {
+      "id": "h-drill-flow-95",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 4395,
+      "tokens": {
+        "prompt": 232,
+        "completion": 34
+      },
+      "narrative": "The drilling window was within SOP. Well control flag: 100 s outside SOP."
+    },
+    {
+      "id": "h-drill-rpm-19.5",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 4421,
+      "tokens": {
+        "prompt": 234,
+        "completion": 34
+      },
+      "narrative": "The drilling window was within SOP. Well control flag: 80 s outside SOP."
+    },
+    {
+      "id": "h-conn-150s",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 3402,
+      "tokens": {
+        "prompt": 195,
+        "completion": 29
+      },
+      "narrative": "The well was within SOP. No lost time was recorded."
+    },
+    {
+      "id": "h-conn-200s",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 3697,
+      "tokens": {
+        "prompt": 202,
+        "completion": 32
+      },
+      "narrative": "Connection time exceeded maximum allowed time of 180 s."
+    },
+    {
+      "id": "h-circ-flow-99",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 4696,
+      "tokens": {
+        "prompt": 201,
+        "completion": 42
+      },
+      "narrative": "The drilling window was within SOP. Flow rate of 99 gpm is outside the minimum requirement of 100 gpm."
+    },
+    {
+      "id": "h-kick-gain-5.5",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "rejected_omitted_well_control",
+      "latency_ms": 4525,
+      "tokens": {
+        "prompt": 254,
+        "completion": 32
+      },
+      "narrative": "The drilling window was within SOP parameters. No ilt conditions were met."
+    },
+    {
+      "id": "h-loss-30gpm",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "rejected_ungrounded_number",
+      "latency_ms": 5705,
+      "tokens": {
+        "prompt": 229,
+        "completion": 48
+      },
+      "narrative": "The well control window was within SOP. A warning: Flow in exceeds flow out by 30 gpm, exceeding the limit of 25 gpm."
+    },
+    {
+      "id": "h-trip-in",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 2986,
+      "tokens": {
+        "prompt": 189,
+        "completion": 27
+      },
+      "narrative": "No lost time, well control flag not mentioned."
+    },
+    {
+      "id": "h-reaming",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 3618,
+      "tokens": {
+        "prompt": 189,
+        "completion": 35
+      },
+      "narrative": "The well control window was within SOP. No lost time occurred during the reaming operation."
+    },
+    {
+      "id": "h-drill-wob-low-kick",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 6473,
+      "tokens": {
+        "prompt": 261,
+        "completion": 48
+      },
+      "narrative": "The drilling window was within SOP. Well control flag: Flow out exceeds flow in by 30 gpm, exceeding the limit of 25 gpm."
+    },
+    {
+      "id": "h-conn-slow-pit-loss",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 4880,
+      "tokens": {
+        "prompt": 237,
+        "completion": 38
+      },
+      "narrative": "The window was within SOP. Failed checks: Connection time 200 s is > maximum 180 s."
+    }
+  ]
+}

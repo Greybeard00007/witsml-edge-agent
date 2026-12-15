@@ -66,6 +66,20 @@ Latency after the first call: p50 1.9 s, p95 3.5 s. About 218 prompt and 34 comp
 
 **The model is not perfectly repeatable, even at temperature 0 on CPU.** The previous run, on 2026-12-14, accepted 9 holdout narratives. In this run one holdout case (`h-drill-wob-low-kick`) came back shorter and left out the kick warning, and the check rejected it. Every earlier narrative still gets the same verdict from the current checks. Treat a one-case difference as noise; the 10-point eval gate is set wider than that. The full per-case table, including every model answer, is in [eval/results/qwen2.5_1.5b.md](eval/results/qwen2.5_1.5b.md).
 
+#### Three local models, same harness, same prompt
+
+All on the same laptop CPU, 2026-12-15, prompt version `7e4f2706f8cf`. Every model got the rules' 36/36 facts; only the narration differs.
+
+| Model                    | Dev accepted (24) | Holdout accepted (12) | Main rejection                          | p50   | p95   | First call | Tokens out |
+| ------------------------ | ----------------- | --------------------- | --------------------------------------- | ----- | ----- | ---------- | ---------- |
+| `qwen2.5:1.5b` (default) | 19                | 8                     | left out a well control flag (6)        | 1.9 s | 3.5 s | 2.3 s      | 34         |
+| `qwen2.5:3b`             | 20                | 10                    | verdict wording, flag left out (3 each) | 5.8 s | 8.1 s | 11.4 s     | 53         |
+| `llama3.2:3b`            | 12                | 5                     | verdict wording disagreed (13)          | 4.4 s | 6.5 s | 10.2 s     | 36         |
+
+`qwen2.5:3b` gets 3 more narratives through (30 of 36 against 27), at three times the latency. `llama3.2:3b` is slower than the default and worse: it mostly calls a within-SOP window "outside SOP", or the reverse, and the check rejects it. The default stays `qwen2.5:1.5b`, because narration is optional text behind the alert and a rig box has no GPU. A rig with spare CPU could reasonably choose `qwen2.5:3b`.
+
+**These are acceptance rates, not accuracy.** A narrative that passes the checks can still be vague or misleading. How many accepted narratives are actually wrong (the false-accept rate) hasn't been labelled yet, for any model.
+
 What the eval does not show: the checks reduce wrong narratives, they can't prove one right. Some accepted text is vague (for example, "the well control flag was a separate warning"), and trips get described as "drilling performance checks". The first run, before the checks were tightened, accepted 8 narratives of which several were false. That run is why checks 1, 3 and 4 exist.
 
 ## Quick start

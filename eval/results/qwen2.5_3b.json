@@ -1,0 +1,480 @@
+{
+  "summary": {
+    "model": "qwen2.5:3b",
+    "prompt_version": "7e4f2706f8cf",
+    "run_at": "2026-12-15T12:49:03.575Z",
+    "host": "laptop, Intel i7-1165G7 (4 cores), 16 GB RAM, integrated graphics: Ollama on CPU",
+    "cases": 36,
+    "rules_correct": 36,
+    "narration": {
+      "accepted": 30,
+      "rejected_verdict_mismatch": 3,
+      "rejected_omitted_well_control": 3
+    },
+    "by_set": {
+      "dev": {
+        "cases": 24,
+        "narration": {
+          "accepted": 20,
+          "rejected_verdict_mismatch": 2,
+          "rejected_omitted_well_control": 2
+        },
+        "accepted_rate": 0.833
+      },
+      "holdout": {
+        "cases": 12,
+        "narration": {
+          "accepted": 10,
+          "rejected_verdict_mismatch": 1,
+          "rejected_omitted_well_control": 1
+        },
+        "accepted_rate": 0.833
+      }
+    },
+    "accepted_rate": 0.833,
+    "latency_ms": {
+      "first_call": 11390,
+      "p50": 5762,
+      "p95": 8094,
+      "max": 9016
+    },
+    "mean_tokens": {
+      "prompt": 218,
+      "completion": 53
+    }
+  },
+  "results": [
+    {
+      "id": "drill-in-sop",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 11390,
+      "tokens": {
+        "prompt": 217,
+        "completion": 51
+      },
+      "narrative": "All checks passed including WOB of 18 klbs, RPM of 125 rpm, and Flow of 400 gpm."
+    },
+    {
+      "id": "drill-in-sop-at-minimums",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 7247,
+      "tokens": {
+        "prompt": 215,
+        "completion": 70
+      },
+      "narrative": "The driller's performance checks were within Standard Operating Procedures (SOP) with no lost time reported. All checks passed including WOB of 5 klbs, RPM of 20 rpm, and Flow of 100 gpm."
+    },
+    {
+      "id": "drill-low-wob",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 6036,
+      "tokens": {
+        "prompt": 229,
+        "completion": 54
+      },
+      "narrative": "The driller failed the WOB check, which was below the minimum required 5 klbs. The RPM and Flow checks were within the standard operating procedures (SOP)."
+    },
+    {
+      "id": "drill-low-rpm",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 5553,
+      "tokens": {
+        "prompt": 229,
+        "completion": 49
+      },
+      "narrative": "The driller failed the RPM check which was below the minimum required. The WOB and Flow checks were within the standard operating procedures (SOP)."
+    },
+    {
+      "id": "drill-low-flow",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5458,
+      "tokens": {
+        "prompt": 229,
+        "completion": 49
+      },
+      "narrative": "The driller failed the Flow check which was below the minimum 100 gpm, which is outside of Standard Operating Procedures (SOP)."
+    },
+    {
+      "id": "drill-all-low",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5010,
+      "tokens": {
+        "prompt": 223,
+        "completion": 45
+      },
+      "narrative": "The driller failed the checks for WOB, RPM, and Flow, which were outside the Standard Operating Procedures (SOP)."
+    },
+    {
+      "id": "drill-just-below-wob",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 4485,
+      "tokens": {
+        "prompt": 229,
+        "completion": 38
+      },
+      "narrative": "The driller failed the WOB check, which was below the minimum required 5 klbs."
+    },
+    {
+      "id": "drill-long-window-low",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 7783,
+      "tokens": {
+        "prompt": 231,
+        "completion": 71
+      },
+      "narrative": "The driller failed the WOB check, which was below the minimum required 5 klbs. There was also an OUTSIDE SOP result for the 3600 s duration, costing about $3000. No other checks were within SOP."
+    },
+    {
+      "id": "conn-short",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 6464,
+      "tokens": {
+        "prompt": 186,
+        "completion": 63
+      },
+      "narrative": "The driller's performance checks were within Standard Operating Procedures (SOP) with no lost time reported. The Connection time check was 90 seconds, which is within the maximum allowed 180 seconds."
+    },
+    {
+      "id": "conn-at-limit",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5218,
+      "tokens": {
+        "prompt": 187,
+        "completion": 52
+      },
+      "narrative": "The driller passed all the checks, including the connection time of 180 seconds which was within the maximum allowed time of 180 seconds."
+    },
+    {
+      "id": "conn-slow-70s",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 4181,
+      "tokens": {
+        "prompt": 197,
+        "completion": 37
+      },
+      "narrative": "The driller failed the Connection time check, which was > maximum 180 s."
+    },
+    {
+      "id": "conn-slow-420s",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5758,
+      "tokens": {
+        "prompt": 196,
+        "completion": 56
+      },
+      "narrative": "The driller failed the Connection time check as it was 600 s which is > maximum 180 s, which is outside the Standard Operating Procedures (SOP)."
+    },
+    {
+      "id": "circ-ok",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 4289,
+      "tokens": {
+        "prompt": 188,
+        "completion": 40
+      },
+      "narrative": "The driller passed all checks within the Standard Operating Procedures (SOP) and did not experience any lost time."
+    },
+    {
+      "id": "circ-low-flow",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 4293,
+      "tokens": {
+        "prompt": 196,
+        "completion": 39
+      },
+      "narrative": "The driller failed the Flow check, which was below the minimum 100 gpm required."
+    },
+    {
+      "id": "trip-out-normal",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5101,
+      "tokens": {
+        "prompt": 177,
+        "completion": 50
+      },
+      "narrative": "The driller's performance checks were within Standard Operating Procedures (SOP) with no lost time reported. There was no trip_out rule to apply."
+    },
+    {
+      "id": "kick-flow-delta",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5856,
+      "tokens": {
+        "prompt": 250,
+        "completion": 49
+      },
+      "narrative": "The driller maintained all required checks within the established standards and did not encounter a well control issue. The flow rate was within the acceptable limits."
+    },
+    {
+      "id": "kick-pit-gain",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 6431,
+      "tokens": {
+        "prompt": 250,
+        "completion": 63
+      },
+      "narrative": "The driller maintained all required checks within the Standard Operating Procedures (SOP) and did not encounter any well control issues. The window for pit gain was within the SOP. However, there was a kick warning."
+    },
+    {
+      "id": "kick-pumps-off-flow",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5143,
+      "tokens": {
+        "prompt": 237,
+        "completion": 44
+      },
+      "narrative": "The driller passed all the checks within the Standard Operating Procedures (SOP) and there was no well control flag."
+    },
+    {
+      "id": "kick-while-below-sop",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_omitted_well_control",
+      "latency_ms": 6143,
+      "tokens": {
+        "prompt": 262,
+        "completion": 50
+      },
+      "narrative": "The driller failed the WOB check which was below the minimum required. The window for WOB was outside of the Standard Operating Procedures (SOP)."
+    },
+    {
+      "id": "pit-volume-steady",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5791,
+      "tokens": {
+        "prompt": 217,
+        "completion": 51
+      },
+      "narrative": "All checks passed including WOB of 18 klbs, RPM of 125 rpm, and Flow of 400 gpm."
+    },
+    {
+      "id": "loss-flow",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "rejected_omitted_well_control",
+      "latency_ms": 5800,
+      "tokens": {
+        "prompt": 252,
+        "completion": 54
+      },
+      "narrative": "All drilling performance checks were within the Standard Operating Procedures (SOP) and no lost time occurred. The WOB, RPM, and Flow checks met the minimum requirements."
+    },
+    {
+      "id": "loss-pit",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 8094,
+      "tokens": {
+        "prompt": 223,
+        "completion": 76
+      },
+      "narrative": "The driller passed all the checks within the Standard Operating Procedures (SOP) and there was no lost time. The Flow check was within the minimum of 100 gpm. The well control flag for lost circulation was noted separately and did not affect the overall result."
+    },
+    {
+      "id": "small-gain-under-alarm",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5577,
+      "tokens": {
+        "prompt": 217,
+        "completion": 51
+      },
+      "narrative": "All checks passed including WOB of 18 klbs, RPM of 125 rpm, and Flow of 400 gpm."
+    },
+    {
+      "id": "conn-slow-and-flowing",
+      "set": "dev",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 7611,
+      "tokens": {
+        "prompt": 248,
+        "completion": 66
+      },
+      "narrative": "The driller failed the Connection time check, which was > maximum 180 s. Additionally, there was a well control flag due to the Flow out exceeding flow in by 30 gpm (limit 25)."
+    },
+    {
+      "id": "h-drill-ok-5s",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5826,
+      "tokens": {
+        "prompt": 217,
+        "completion": 51
+      },
+      "narrative": "All checks passed including WOB of 18 klbs, RPM of 125 rpm, and Flow of 400 gpm."
+    },
+    {
+      "id": "h-drill-flow-95",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5762,
+      "tokens": {
+        "prompt": 231,
+        "completion": 49
+      },
+      "narrative": "The driller failed the Flow check which was below the minimum 100 gpm, which is outside of Standard Operating Procedures (SOP)."
+    },
+    {
+      "id": "h-drill-rpm-19.5",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "rejected_verdict_mismatch",
+      "latency_ms": 5132,
+      "tokens": {
+        "prompt": 232,
+        "completion": 43
+      },
+      "narrative": "The driller failed the RPM check which was below the minimum required. The WOB and Flow checks were within the standards."
+    },
+    {
+      "id": "h-conn-150s",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 6942,
+      "tokens": {
+        "prompt": 187,
+        "completion": 68
+      },
+      "narrative": "The driller's performance checks were within Standard Operating Procedures (SOP) with no lost time reported. The Connection time check was 150 seconds, which is less than or equal to the maximum allowed 180 seconds."
+    },
+    {
+      "id": "h-conn-200s",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5072,
+      "tokens": {
+        "prompt": 197,
+        "completion": 47
+      },
+      "narrative": "The driller failed the Connection time check as it was 200 s which is greater than the maximum allowed 180 s."
+    },
+    {
+      "id": "h-circ-flow-99",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 4253,
+      "tokens": {
+        "prompt": 194,
+        "completion": 39
+      },
+      "narrative": "The driller failed the Flow check, which was below the minimum of 100 gpm."
+    },
+    {
+      "id": "h-kick-gain-5.5",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 6161,
+      "tokens": {
+        "prompt": 250,
+        "completion": 50
+      },
+      "narrative": "The driller maintained all required parameters within the established standards and did not encounter any well control issues. The window for pit gain was within the SOP."
+    },
+    {
+      "id": "h-loss-30gpm",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 9016,
+      "tokens": {
+        "prompt": 223,
+        "completion": 85
+      },
+      "narrative": "The driller's performance checks were within Standard Operating Procedures (SOP) with no lost time. All flow checks were within the required limits, with Flow 400 gpm being ≥ 100 gpm. The well control flag for lost circulation was noted separately and is not related to the SOP result."
+    },
+    {
+      "id": "h-trip-in",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5441,
+      "tokens": {
+        "prompt": 177,
+        "completion": 54
+      },
+      "narrative": "The driller's performance checks were within Standard Operating Procedures (SOP) with no lost time reported. There was no trip_in rule applied to this set of checks."
+    },
+    {
+      "id": "h-reaming",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5142,
+      "tokens": {
+        "prompt": 177,
+        "completion": 52
+      },
+      "narrative": "The driller's performance checks were within Standard Operating Procedures (SOP) with no lost time reported. There was no well control flag mentioned in the facts."
+    },
+    {
+      "id": "h-drill-wob-low-kick",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "rejected_omitted_well_control",
+      "latency_ms": 5837,
+      "tokens": {
+        "prompt": 260,
+        "completion": 44
+      },
+      "narrative": "The driller failed the WOB check which was below the minimum required. The window for RPM and Flow checks were within SOP."
+    },
+    {
+      "id": "h-conn-slow-pit-loss",
+      "set": "holdout",
+      "rules_ok": true,
+      "status": "accepted",
+      "latency_ms": 5789,
+      "tokens": {
+        "prompt": 232,
+        "completion": 49
+      },
+      "narrative": "The driller failed the Connection time check, which was > maximum 180 s. There is also a separate well control flag for lost circulation."
+    }
+  ]
+}

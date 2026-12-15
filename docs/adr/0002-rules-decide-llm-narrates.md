@@ -25,6 +25,18 @@ The first version sent each window to a local 1.5B model and then overwrote ever
 - Latency after warm-up: p50 1.9 s, p95 4.4 s; about 220 prompt and 36 completion tokens per call.
 - Before the checks were tightened, the first run accepted 8 of 24 narratives, and several of those were false (an invented minimum ROP, passed checks described as failed). Those failures are now regression tests.
 
+### Model comparison, 2026-12-15
+
+Same harness, same prompt (version `7e4f2706f8cf`), same laptop CPU:
+
+| Model                    | Dev accepted (24) | Holdout accepted (12) | Main rejection                          | p50   | p95   | First call | Tokens out |
+| ------------------------ | ----------------- | --------------------- | --------------------------------------- | ----- | ----- | ---------- | ---------- |
+| `qwen2.5:1.5b` (default) | 19                | 8                     | left out a well control flag (6)        | 1.9 s | 3.5 s | 2.3 s      | 34         |
+| `qwen2.5:3b`             | 20                | 10                    | verdict wording, flag left out (3 each) | 5.8 s | 8.1 s | 11.4 s     | 53         |
+| `llama3.2:3b`            | 12                | 5                     | verdict wording disagreed (13)          | 4.4 s | 6.5 s | 10.2 s     | 36         |
+
+`qwen2.5:1.5b` stays the default: it has the lowest latency, and its acceptance is within 3 narratives of the 3B Qwen. `llama3.2:3b` is worse on both counts. All of these are acceptance rates; false accepts aren't labelled yet, so none of them is an accuracy figure.
+
 ## Consequences
 
 - A model outage, a slow model or a wrong model can't delay an alert or change a stored decision.
