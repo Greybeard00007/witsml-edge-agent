@@ -12,9 +12,14 @@
  * tightened: it separates the effect of the check from run-to-run model variation.
  * It only re-checks accepted rows; a rejected row's verdict field isn't stored.
  *
+ * If eval/labels/<model>.json exists, every accepted narrative is looked up there by case
+ * and exact text, and the run reports how many accepted narratives are correct, vague,
+ * wrong or not yet labelled. Acceptance alone says nothing about whether the text is right.
+ *
  * With --baseline it is a gate: exits 1 if any rule label fails, or if holdout acceptance
  * falls more than GATE_DROP_POINTS below the baseline's. One holdout case is 8.3 points,
- * so a single case of run-to-run model variation passes and two do not.
+ * so a single case of run-to-run model variation passes and two do not. It also fails if
+ * any narrative labelled wrong is accepted.
  *
  * For every labelled case it records whether the rules got it right (they must, every time),
  * then asks the model to narrate and records accepted / rejected (and why) / timeout, latency
@@ -39,9 +44,37 @@ function arg(name, fallback) {
 
 const GATE_DROP_POINTS = 10;
 
+/** Labels for a model, keyed "id\u0000narrative", or null when there are none. */
+function loadLabels(model, dir = path.join(__dirname, 'labels')) {
+    const file = path.join(dir, `${model.replace(/[^\w.-]+/g, '_')}.json`);
+    if (!fs.existsSync(file)) return null;
+    const { labels } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return new Map(labels.map((l) => [`${l.id}\u0000${l.narrative}`, l]));
+}
+
+/** What the accepted narratives actually were, by label. */
+function labelReport(results, labels) {
+    const counts = { correct: 0, vague: 0, wrong: 0, unlabelled: 0 };
+    const wrongAccepted = [];
+    for (const r of results.filter((x) => x.status === 'accepted')) {
+        const l = labels.get(`${r.id}\u0000${r.narrative}`);
+        counts[l ? l.label : 'unlabelled'] += 1;
+        if (l?.label === 'wrong') wrongAccepted.push(r.id);
+    }
+    const labelled = counts.correct + counts.vague + counts.wrong;
+    return {
+        ...counts,
+        false_accept_rate: labelled ? Number((counts.wrong / labelled).toFixed(3)) : null,
+        wrong_accepted: wrongAccepted,
+    };
+}
+
 /** Compare a run's summary with a baseline summary. Returns the list of failures. */
 function gate(summary, baseline) {
     const failures = [];
+    if (summary.labels?.wrong_accepted?.length) {
+        failures.push(`accepted narratives labelled wrong: ${summary.labels.wrong_accepted.join(', ')}`);
+    }
     if (summary.rules_correct !== summary.cases) {
         failures.push(`rules matched ${summary.rules_correct}/${summary.cases} labels`);
     }
@@ -91,7 +124,17 @@ function regrade(file) {
         const check = checkNarrative({ verdict: a.is_ilt ? 'ilt' : 'no_ilt', narrative: r.narrative }, a, buildFacts(a));
         if (!check.ok) changed.push({ id: r.id, set: r.set, now: `rejected_${check.reason}`, narrative: r.narrative });
     }
-    return { accepted_before: results.filter((x) => x.status === 'accepted').length, changed };
+    const out = { accepted_before: results.filter((x) => x.status === 'accepted').length, changed };
+    const labels = loadLabels(JSON.parse(fs.readFileSync(file, 'utf8')).summary.model);
+    if (labels) {
+        const rejected = new Set(changed.map((c) => c.id));
+        out.labels_before = labelReport(results, labels);
+        out.labels_after = labelReport(
+            results.map((r) => (rejected.has(r.id) ? { ...r, status: 'rejected' } : r)),
+            labels
+        );
+    }
+    return out;
 }
 
 async function main() {
@@ -160,6 +203,10 @@ async function main() {
             p95: percentile(warm, 95),
             max: Math.max(...warm),
         },
+        labels: (() => {
+            const labels = loadLabels(model);
+            return labels ? labelReport(results, labels) : null;
+        })(),
         mean_tokens: {
             prompt: Math.round(results.reduce((s, r) => s + (r.tokens.prompt || 0), 0) / results.length),
             completion: Math.round(results.reduce((s, r) => s + (r.tokens.completion || 0), 0) / results.length),
@@ -188,6 +235,9 @@ async function main() {
         '',
         `Latency: first call ${summary.latency_ms.first_call} ms (includes model load); after that p50 ${summary.latency_ms.p50} ms, p95 ${summary.latency_ms.p95} ms, max ${summary.latency_ms.max} ms.`,
         `Mean tokens per call: ${summary.mean_tokens.prompt} prompt, ${summary.mean_tokens.completion} completion.`,
+        summary.labels
+            ? `Accepted narratives by label (eval/labels): ${summary.labels.correct} correct, ${summary.labels.vague} vague, ${summary.labels.wrong} wrong, ${summary.labels.unlabelled} not yet labelled.`
+            : 'No labels for this model, so accepted narratives are unchecked by hand.',
         '',
         '| Set | Case | Rules | Narration | ms | Model text |',
         '|---|---|---|---|---|---|',
@@ -219,4 +269,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { evaluateRules, gate, regrade, GATE_DROP_POINTS };
+module.exports = { evaluateRules, gate, regrade, loadLabels, labelReport, GATE_DROP_POINTS };

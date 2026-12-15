@@ -90,6 +90,23 @@ A raised flag now has to be named (kick, losses, washout, pack-off or ECD), and 
 
 **These are acceptance rates, not accuracy.** A narrative that passes the checks can still be vague or misleading. How many accepted narratives are actually wrong (the false-accept rate) hasn't been labelled yet, for any model.
 
+#### Are the accepted narratives right?
+
+Acceptance means the checks found nothing wrong. It doesn't mean the text is right. So every narrative `qwen2.5:1.5b` had accepted was labelled by hand in `eval/labels/qwen2.5_1.5b.json`, using three labels:
+
+- **correct:** accurate and names what matters;
+- **vague:** accurate, but leaves out the number or misnames the operation;
+- **wrong:** misleading enough that a driller could take the wrong message.
+
+Claude suggested the labels and the repo owner confirmed them unchanged.
+
+| Accepted narratives              | Correct | Vague | Wrong | False-accept rate |
+| -------------------------------- | ------- | ----- | ----- | ----------------- |
+| Before the named-flag check (27) | 20      | 5     | 2     | 7.4 %             |
+| After it (25)                    | 20      | 5     | 0     | 0 %               |
+
+The two wrong ones were "The well control flag was a separate warning." on lost-circulation windows. The eval gate now fails if a narrative labelled wrong is ever accepted again. **The labels cover these exact texts only:** a new run that words an answer differently produces unlabelled text, and the runner counts it as unlabelled rather than guessing. The 5 vague ones are still accepted. They are true, but they leave out a number or call a trip "drilling".
+
 What the eval does not show: the checks reduce wrong narratives, they can't prove one right. Some accepted text is vague (for example, "the well control flag was a separate warning"), and trips get described as "drilling performance checks". The first run, before the checks were tightened, accepted 8 narratives of which several were false. That run is why checks 1, 3 and 4 exist.
 
 ## Quick start
