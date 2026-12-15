@@ -127,7 +127,7 @@ docker compose up -d --build
 | Prometheus  | 127.0.0.1:9090 | Alert rules in `alert.rules.yml`                                             |
 | Grafana     | 127.0.0.1:3001 | Provisioned datasources and dashboard                                        |
 
-Ollama runs on the host (`ollama pull qwen2.5:1.5b`). Without it the agent works normally and reports narration as unavailable. Set `NARRATION_ENABLED=false` to turn narration off.
+Ollama runs on the host (`ollama pull qwen2.5:1.5b`), and the container reaches it at `host.docker.internal`. Leave `OLLAMA_BASE_URL` unset in `.env`: set to `127.0.0.1`, it points the container at itself and narration reports unavailable. Without it the agent works normally and reports narration as unavailable. Set `NARRATION_ENABLED=false` to turn narration off.
 
 ### Local Node
 
