@@ -21,11 +21,29 @@
  * has a timeout, so a slow or hung model can't stall anything else.
  */
 
+const { z } = require('zod');
+
+/** Bump when buildFacts changes what the model is shown; it is part of PROMPT_VERSION. */
+const FACTS_TEMPLATE_ID = 'facts-v1';
+
+const MAX_NARRATIVE_CHARS = 500;
+
+/** The shape the model must return. Extra keys are dropped, not rejected. */
+const narrationSchema = z.object({
+    verdict: z.enum(['ilt', 'no_ilt']),
+    narrative: z
+        .string()
+        .refine((s) => s.trim().length >= 10, 'too short')
+        .refine((s) => s.length <= MAX_NARRATIVE_CHARS, 'too long'),
+});
+
+/** After this many timeouts in a row, stop calling the model for CIRCUIT_OPEN_MS. */
+const CIRCUIT_TIMEOUTS = 3;
+const CIRCUIT_OPEN_MS = 5 * 60 * 1000;
+
 const NUMBER_RE = /-?\$?\d[\d,]*(?:\.\d+)?/g;
 const BELOW_RE = /\b(below|less than|under|short of|lower than|insufficient|too low|within)\b|<|≤/i;
 const ABOVE_RE = /\b(above|exceed\w*|greater than|over|higher than|meets?|met|satisf\w*|beyond|too long)\b|>|≥/i;
-const MAX_NARRATIVE_CHARS = 500;
-
 /** The facts the model sees: plain sentences built from the assessment, nothing else. */
 function buildFacts(a) {
     const facts = [
@@ -91,12 +109,9 @@ function sentences(text) {
 
 /** Returns { ok: true } or { ok: false, reason }. */
 function checkNarrative(output, assessment, facts) {
-    if (!output || typeof output !== 'object') return { ok: false, reason: 'format' };
-    const { verdict, narrative } = output;
-    if (!['ilt', 'no_ilt'].includes(verdict)) return { ok: false, reason: 'format' };
-    if (typeof narrative !== 'string' || narrative.trim().length < 10 || narrative.length > MAX_NARRATIVE_CHARS) {
-        return { ok: false, reason: 'format' };
-    }
+    const parsed = narrationSchema.safeParse(output);
+    if (!parsed.success) return { ok: false, reason: 'format' };
+    const { verdict, narrative } = parsed.data;
     if ((verdict === 'ilt') !== assessment.is_ilt) return { ok: false, reason: 'verdict_mismatch' };
 
     if (assessment.well_control_status !== 'normal' && !WELL_CONTROL_RE.test(narrative)) {
@@ -156,20 +171,31 @@ function withTimeout(promise, ms) {
  * @param {(assessment, result) => void|Promise<void>} opts.onResult
  * @param {object} [opts.metrics]
  */
-function createNarrator({ generate, model, timeoutMs, queueMax, onResult, metrics }) {
+function createNarrator({ generate, model, timeoutMs, queueMax, onResult, metrics, now = Date.now }) {
     const queue = [];
+    // Circuit breaker: a hung model would otherwise cost timeoutMs on every window.
+    let consecutiveTimeouts = 0;
+    let circuitOpenUntil = 0;
     let busy = false;
     let idleWaiters = [];
 
     const setDepth = () => metrics?.narrationQueueDepth.set(queue.length + (busy ? 1 : 0));
 
     async function narrateOne(assessment) {
+        if (now() < circuitOpenUntil) {
+            const result = { status: 'skipped_circuit_open', narrative: null, model, latency_ms: 0 };
+            metrics?.narrationsTotal.inc({ status: result.status });
+            await onResult(assessment, result);
+            return result;
+        }
         const facts = buildFacts(assessment);
         const started = Date.now();
         const controller = new AbortController();
         let result;
+        let call = {};
         try {
-            const { output } = await withTimeout(generate(facts, controller.signal), timeoutMs);
+            call = await withTimeout(generate(facts, controller.signal), timeoutMs);
+            const { output } = call;
             const verdict = checkNarrative(output, assessment, facts);
             result = verdict.ok
                 ? { status: 'accepted', narrative: output.narrative.trim() }
@@ -178,10 +204,25 @@ function createNarrator({ generate, model, timeoutMs, queueMax, onResult, metric
             controller.abort();
             result = { status: /timed out/.test(err.message) ? 'timeout' : 'unavailable', narrative: null, error: err.message };
         }
+        if (result.status === 'timeout') {
+            consecutiveTimeouts += 1;
+            if (consecutiveTimeouts >= CIRCUIT_TIMEOUTS) {
+                circuitOpenUntil = now() + CIRCUIT_OPEN_MS;
+                consecutiveTimeouts = 0;
+            }
+        } else {
+            consecutiveTimeouts = 0;
+        }
         result.model = model;
         result.latency_ms = Date.now() - started;
+        // Which prompt wrote this, and what it cost. Null when the call never returned.
+        result.prompt_version = call.prompt_version ?? null;
+        result.prompt_tokens = call.prompt_tokens ?? null;
+        result.completion_tokens = call.completion_tokens ?? null;
         metrics?.narrationDuration.observe({ model, status: result.status }, result.latency_ms / 1000);
         metrics?.narrationsTotal.inc({ status: result.status });
+        if (result.prompt_tokens) metrics?.narrationTokens.inc({ kind: 'prompt' }, result.prompt_tokens);
+        if (result.completion_tokens) metrics?.narrationTokens.inc({ kind: 'completion' }, result.completion_tokens);
         await onResult(assessment, result);
         return result;
     }
@@ -217,7 +258,7 @@ function createNarrator({ generate, model, timeoutMs, queueMax, onResult, metric
             return true;
         },
         status() {
-            return { queued: queue.length, processing: busy, max: queueMax, model };
+            return { queued: queue.length, processing: busy, max: queueMax, model, circuit_open: now() < circuitOpenUntil };
         },
         /** Resolves when the queue is empty. For tests and the eval. */
         idle() {
@@ -227,4 +268,13 @@ function createNarrator({ generate, model, timeoutMs, queueMax, onResult, metric
     };
 }
 
-module.exports = { createNarrator, checkNarrative, buildFacts, numbersIn };
+module.exports = {
+    createNarrator,
+    checkNarrative,
+    buildFacts,
+    numbersIn,
+    narrationSchema,
+    FACTS_TEMPLATE_ID,
+    CIRCUIT_TIMEOUTS,
+    CIRCUIT_OPEN_MS,
+};

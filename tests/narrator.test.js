@@ -2,7 +2,9 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { createNarrator, checkNarrative, buildFacts } = require('../src/services/narrator');
+const { createNarrator, checkNarrative, buildFacts, CIRCUIT_TIMEOUTS, CIRCUIT_OPEN_MS } = require('../src/services/narrator');
+const { createDb } = require('../src/services/db');
+const { PROMPT_VERSION, SYSTEM_PROMPT } = require('../src/services/ollama');
 const { buildAssessment } = require('../src/services/assessment');
 const { createWellControlState } = require('../src/utils/wellcontrol');
 const { createTrendState } = require('../src/utils/drilling-trends');
@@ -177,5 +179,104 @@ describe('Narrative checks: failures seen in the first qwen2.5:1.5b eval run', (
         assert.equal(loss.well_control_status, 'lost_circulation');
         const r = check(loss, { verdict: 'no_ilt', narrative: 'The drilling performance checks were within the specified limits.' });
         assert.equal(r.reason, 'omitted_well_control');
+    });
+});
+
+describe('Narration records which prompt wrote it and what it cost', () => {
+    const good = { verdict: 'no_ilt', narrative: 'The window was within SOP with no lost time.' };
+
+    it('the prompt version is a hash of the prompt, so changing the prompt changes it', () => {
+        assert.match(PROMPT_VERSION, /^[0-9a-f]{12}$/);
+        const crypto = require('node:crypto');
+        const other = crypto.createHash('sha256').update(`${SYSTEM_PROMPT} changed\nfacts-v1`).digest('hex').slice(0, 12);
+        assert.notEqual(other, PROMPT_VERSION);
+    });
+
+    it('version and tokens are carried onto the result', async () => {
+        const results = [];
+        const generate = async () => ({ output: good, prompt_version: 'abc123', prompt_tokens: 140, completion_tokens: 22 });
+        const n = createNarrator({ generate, model: 'fake', timeoutMs: 200, queueMax: 5, onResult: (_, r) => results.push(r) });
+        await n.narrateOne(normal);
+        assert.equal(results[0].status, 'accepted');
+        assert.deepEqual([results[0].prompt_version, results[0].prompt_tokens, results[0].completion_tokens], ['abc123', 140, 22]);
+    });
+
+    it('a call that never returned records nulls, not zeros', async () => {
+        const results = [];
+        const generate = () => new Promise(() => {});
+        const n = createNarrator({ generate, model: 'fake', timeoutMs: 20, queueMax: 5, onResult: (_, r) => results.push(r) });
+        await n.narrateOne(normal);
+        assert.equal(results[0].status, 'timeout');
+        assert.equal(results[0].prompt_tokens, null);
+    });
+
+    it('the database stores them', async () => {
+        const calls = [];
+        const db = createDb({ query: async (sql, params) => (calls.push({ sql, params }), { rows: [] }) });
+        await db.updateNarration(7, '2026-12-15T00:00:00Z', {
+            narrative: 'x',
+            status: 'accepted',
+            model: 'm',
+            latency_ms: 5,
+            prompt_version: 'abc123',
+            prompt_tokens: 140,
+            completion_tokens: 22,
+        });
+        assert.match(calls[0].sql, /narration_prompt_version = \$7/);
+        assert.deepEqual(calls[0].params.slice(6), ['abc123', 140, 22]);
+    });
+});
+
+describe('Output schema', () => {
+    it('extra keys are ignored, a wrong verdict or a missing narrative is a format failure', () => {
+        assert.equal(check(normal, { verdict: 'no_ilt', narrative: 'The window was within SOP.', confidence: 0.9 }).ok, true);
+        assert.equal(check(normal, { verdict: 'maybe', narrative: 'The window was within SOP.' }).reason, 'format');
+        assert.equal(check(normal, { verdict: 'no_ilt' }).reason, 'format');
+        assert.equal(check(normal, { verdict: 'no_ilt', narrative: 'x'.repeat(501) }).reason, 'format');
+        assert.equal(check(normal, null).reason, 'format');
+    });
+});
+
+describe('Circuit breaker', () => {
+    it(`after ${CIRCUIT_TIMEOUTS} timeouts in a row the model is skipped until the circuit closes`, async () => {
+        let clock = 1_000_000;
+        let calls = 0;
+        const results = [];
+        const generate = () => (calls++, new Promise(() => {}));
+        const n = createNarrator({
+            generate,
+            model: 'fake',
+            timeoutMs: 10,
+            queueMax: 10,
+            onResult: (_, r) => results.push(r.status),
+            now: () => clock,
+        });
+        for (let i = 0; i < CIRCUIT_TIMEOUTS; i++) await n.narrateOne(normal);
+        assert.equal(n.status().circuit_open, true);
+        await n.narrateOne(normal);
+        assert.equal(calls, CIRCUIT_TIMEOUTS, 'no model call while open');
+        assert.equal(results.at(-1), 'skipped_circuit_open');
+        clock += CIRCUIT_OPEN_MS;
+        await n.narrateOne(normal);
+        assert.equal(calls, CIRCUIT_TIMEOUTS + 1, 'tries the model again once closed');
+    });
+
+    it('a success between timeouts resets the count', async () => {
+        let mode = 'hang';
+        let calls = 0;
+        const generate = () => {
+            calls++;
+            return mode === 'hang'
+                ? new Promise(() => {})
+                : Promise.resolve({ output: { verdict: 'no_ilt', narrative: 'Within SOP, no lost time.' } });
+        };
+        const n = createNarrator({ generate, model: 'fake', timeoutMs: 10, queueMax: 10, onResult: () => {} });
+        for (let i = 0; i < CIRCUIT_TIMEOUTS - 1; i++) await n.narrateOne(normal);
+        mode = 'ok';
+        await n.narrateOne(normal);
+        mode = 'hang';
+        for (let i = 0; i < CIRCUIT_TIMEOUTS - 1; i++) await n.narrateOne(normal);
+        assert.equal(n.status().circuit_open, false);
+        assert.equal(calls, 2 * (CIRCUIT_TIMEOUTS - 1) + 1, 'every window still reached the model');
     });
 });

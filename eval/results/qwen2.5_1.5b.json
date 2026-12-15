@@ -1,15 +1,16 @@
 {
   "summary": {
     "model": "qwen2.5:1.5b",
-    "run_at": "2026-12-14T21:19:42.018Z",
+    "prompt_version": "7e4f2706f8cf",
+    "run_at": "2026-12-15T12:35:31.625Z",
     "host": "laptop, Intel i7-1165G7 (4 cores), 16 GB RAM, integrated graphics: Ollama on CPU",
     "cases": 36,
     "rules_correct": 36,
     "narration": {
-      "accepted": 28,
+      "accepted": 27,
       "rejected_contradiction": 1,
       "rejected_verdict_mismatch": 2,
-      "rejected_omitted_well_control": 5
+      "rejected_omitted_well_control": 6
     },
     "by_set": {
       "dev": {
@@ -25,22 +26,22 @@
       "holdout": {
         "cases": 12,
         "narration": {
-          "accepted": 9,
-          "rejected_omitted_well_control": 3
+          "accepted": 8,
+          "rejected_omitted_well_control": 4
         },
-        "accepted_rate": 0.75
+        "accepted_rate": 0.667
       }
     },
-    "accepted_rate": 0.778,
+    "accepted_rate": 0.75,
     "latency_ms": {
-      "first_call": 1685,
-      "p50": 1934,
-      "p95": 4419,
-      "max": 4984
+      "first_call": 2266,
+      "p50": 1911,
+      "p95": 3510,
+      "max": 4447
     },
     "mean_tokens": {
       "prompt": 218,
-      "completion": 36
+      "completion": 34
     }
   },
   "results": [
@@ -49,7 +50,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1685,
+      "latency_ms": 2266,
       "tokens": {
         "prompt": 217,
         "completion": 26
@@ -61,7 +62,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 3449,
+      "latency_ms": 3510,
       "tokens": {
         "prompt": 215,
         "completion": 64
@@ -73,7 +74,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 2011,
+      "latency_ms": 2001,
       "tokens": {
         "prompt": 229,
         "completion": 32
@@ -85,7 +86,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1848,
+      "latency_ms": 1904,
       "tokens": {
         "prompt": 229,
         "completion": 29
@@ -97,7 +98,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 2082,
+      "latency_ms": 2142,
       "tokens": {
         "prompt": 229,
         "completion": 34
@@ -109,7 +110,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 3342,
+      "latency_ms": 3464,
       "tokens": {
         "prompt": 223,
         "completion": 61
@@ -121,7 +122,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 2092,
+      "latency_ms": 2109,
       "tokens": {
         "prompt": 229,
         "completion": 34
@@ -133,7 +134,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 2001,
+      "latency_ms": 2029,
       "tokens": {
         "prompt": 231,
         "completion": 32
@@ -145,7 +146,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 2059,
+      "latency_ms": 2056,
       "tokens": {
         "prompt": 186,
         "completion": 38
@@ -157,7 +158,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 2039,
+      "latency_ms": 2115,
       "tokens": {
         "prompt": 187,
         "completion": 39
@@ -169,7 +170,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1796,
+      "latency_ms": 1834,
       "tokens": {
         "prompt": 197,
         "completion": 31
@@ -181,7 +182,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1754,
+      "latency_ms": 1688,
       "tokens": {
         "prompt": 196,
         "completion": 31
@@ -193,7 +194,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "rejected_contradiction",
-      "latency_ms": 1952,
+      "latency_ms": 1936,
       "tokens": {
         "prompt": 188,
         "completion": 35
@@ -205,7 +206,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1746,
+      "latency_ms": 1778,
       "tokens": {
         "prompt": 196,
         "completion": 30
@@ -217,7 +218,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1688,
+      "latency_ms": 1680,
       "tokens": {
         "prompt": 177,
         "completion": 31
@@ -229,7 +230,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "rejected_verdict_mismatch",
-      "latency_ms": 2701,
+      "latency_ms": 2765,
       "tokens": {
         "prompt": 250,
         "completion": 43
@@ -241,7 +242,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "rejected_verdict_mismatch",
-      "latency_ms": 1537,
+      "latency_ms": 1600,
       "tokens": {
         "prompt": 250,
         "completion": 28
@@ -253,7 +254,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "rejected_omitted_well_control",
-      "latency_ms": 1893,
+      "latency_ms": 1955,
       "tokens": {
         "prompt": 237,
         "completion": 29
@@ -265,7 +266,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 4419,
+      "latency_ms": 4447,
       "tokens": {
         "prompt": 262,
         "completion": 87
@@ -277,7 +278,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1652,
+      "latency_ms": 1655,
       "tokens": {
         "prompt": 217,
         "completion": 26
@@ -289,7 +290,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1610,
+      "latency_ms": 1567,
       "tokens": {
         "prompt": 252,
         "completion": 26
@@ -301,7 +302,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1685,
+      "latency_ms": 1689,
       "tokens": {
         "prompt": 223,
         "completion": 26
@@ -313,7 +314,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1671,
+      "latency_ms": 1658,
       "tokens": {
         "prompt": 217,
         "completion": 26
@@ -325,7 +326,7 @@
       "set": "dev",
       "rules_ok": true,
       "status": "rejected_omitted_well_control",
-      "latency_ms": 2171,
+      "latency_ms": 2096,
       "tokens": {
         "prompt": 248,
         "completion": 31
@@ -337,7 +338,7 @@
       "set": "holdout",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1681,
+      "latency_ms": 1707,
       "tokens": {
         "prompt": 217,
         "completion": 26
@@ -349,7 +350,7 @@
       "set": "holdout",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 2227,
+      "latency_ms": 2231,
       "tokens": {
         "prompt": 231,
         "completion": 34
@@ -361,7 +362,7 @@
       "set": "holdout",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 2095,
+      "latency_ms": 2079,
       "tokens": {
         "prompt": 232,
         "completion": 32
@@ -373,7 +374,7 @@
       "set": "holdout",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 2147,
+      "latency_ms": 2168,
       "tokens": {
         "prompt": 187,
         "completion": 39
@@ -385,7 +386,7 @@
       "set": "holdout",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1833,
+      "latency_ms": 1828,
       "tokens": {
         "prompt": 197,
         "completion": 31
@@ -397,7 +398,7 @@
       "set": "holdout",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1727,
+      "latency_ms": 1712,
       "tokens": {
         "prompt": 194,
         "completion": 30
@@ -409,7 +410,7 @@
       "set": "holdout",
       "rules_ok": true,
       "status": "rejected_omitted_well_control",
-      "latency_ms": 1934,
+      "latency_ms": 1911,
       "tokens": {
         "prompt": 250,
         "completion": 26
@@ -421,7 +422,7 @@
       "set": "holdout",
       "rules_ok": true,
       "status": "rejected_omitted_well_control",
-      "latency_ms": 1749,
+      "latency_ms": 1668,
       "tokens": {
         "prompt": 223,
         "completion": 27
@@ -433,7 +434,7 @@
       "set": "holdout",
       "rules_ok": true,
       "status": "accepted",
-      "latency_ms": 1644,
+      "latency_ms": 1634,
       "tokens": {
         "prompt": 177,
         "completion": 31
@@ -456,20 +457,20 @@
       "id": "h-drill-wob-low-kick",
       "set": "holdout",
       "rules_ok": true,
-      "status": "accepted",
-      "latency_ms": 4984,
+      "status": "rejected_omitted_well_control",
+      "latency_ms": 1505,
       "tokens": {
         "prompt": 260,
-        "completion": 86
+        "completion": 29
       },
-      "narrative": "Failed checks: WOB 1 klbs < minimum 5 klbs. Passed checks: RPM 125 rpm ≥ minimum 20 rpm; Flow 400 gpm ≥ minimum 100 gpm. Well control flag kick_warning: Flow out exceeds flow in by 30 gpm (limit 25)."
+      "narrative": "Failed WOB 1 klbs < minimum 5 klbs."
     },
     {
       "id": "h-conn-slow-pit-loss",
       "set": "holdout",
       "rules_ok": true,
       "status": "rejected_omitted_well_control",
-      "latency_ms": 2064,
+      "latency_ms": 2043,
       "tokens": {
         "prompt": 232,
         "completion": 31
