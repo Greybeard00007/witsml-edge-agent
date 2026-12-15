@@ -76,7 +76,17 @@ All on the same laptop CPU, 2026-12-15, prompt version `7e4f2706f8cf`. Every mod
 | `qwen2.5:3b`             | 20                | 10                    | verdict wording, flag left out (3 each) | 5.8 s | 8.1 s | 11.4 s     | 53         |
 | `llama3.2:3b`            | 12                | 5                     | verdict wording disagreed (13)          | 4.4 s | 6.5 s | 10.2 s     | 36         |
 
-`qwen2.5:3b` gets 3 more narratives through (30 of 36 against 27), at three times the latency. `llama3.2:3b` is slower than the default and worse: it mostly calls a within-SOP window "outside SOP", or the reverse, and the check rejects it. The default stays `qwen2.5:1.5b`, because narration is optional text behind the alert and a rig box has no GPU. A rig with spare CPU could reasonably choose `qwen2.5:3b`.
+`qwen2.5:3b` first appeared to get 3 more narratives through (30 of 36 against 27), at three times the latency. `llama3.2:3b` is slower than the default and worse: it mostly calls a within-SOP window "outside SOP", or the reverse, and the check rejects it. The default stays `qwen2.5:1.5b`, because narration is optional text behind the alert and a rig box has no GPU. That choice is confirmed by the check below.
+
+**After tightening the well control check**, a regrade of the same stored answers, with no model called (`eval/results/regrade-2026-12-15-named-flags.json`):
+
+| Model          | Accepted before | Accepted after | What was let through before                                                                          |
+| -------------- | --------------- | -------------- | ---------------------------------------------------------------------------------------------------- |
+| `qwen2.5:1.5b` | 27              | 25             | "The well control flag was a separate warning." on both lost-circulation windows                     |
+| `qwen2.5:3b`   | 30              | 26             | **"did not encounter any well control issues" on four kick windows, one of them in the holdout set** |
+| `llama3.2:3b`  | 17              | 16             | "within SOP. No lost time was recorded." on a kick window                                            |
+
+A raised flag now has to be named (kick, losses, washout, pack-off or ECD), and saying there was no flag is a contradiction. The 3B Qwen's apparent lead was mostly false accepts of this kind, and after the fix it accepts one more narrative than the 1.5B. I wrote the rule from dev-set answers only. It also rejects one holdout answer, which is the rule generalising, not tuning on holdout.
 
 **These are acceptance rates, not accuracy.** A narrative that passes the checks can still be vague or misleading. How many accepted narratives are actually wrong (the false-accept rate) hasn't been labelled yet, for any model.
 

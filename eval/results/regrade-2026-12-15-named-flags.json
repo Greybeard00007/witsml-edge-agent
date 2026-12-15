@@ -1,0 +1,61 @@
+{
+  "run_at": "2026-12-15T12:54:55.496Z",
+  "note": "Stored accepted narratives re-checked after requiring a raised flag to be named and not denied. No model was called.",
+  "qwen2.5_1.5b": {
+    "accepted_before": 27,
+    "changed": [
+      {
+        "id": "loss-flow",
+        "set": "dev",
+        "now": "rejected_omitted_well_control",
+        "narrative": "The well control flag was a separate warning."
+      },
+      {
+        "id": "loss-pit",
+        "set": "dev",
+        "now": "rejected_omitted_well_control",
+        "narrative": "The well control flag was a separate warning."
+      }
+    ]
+  },
+  "qwen2.5_3b": {
+    "accepted_before": 30,
+    "changed": [
+      {
+        "id": "kick-flow-delta",
+        "set": "dev",
+        "now": "rejected_contradiction",
+        "narrative": "The driller maintained all required checks within the established standards and did not encounter a well control issue. The flow rate was within the acceptable limits."
+      },
+      {
+        "id": "kick-pit-gain",
+        "set": "dev",
+        "now": "rejected_contradiction",
+        "narrative": "The driller maintained all required checks within the Standard Operating Procedures (SOP) and did not encounter any well control issues. The window for pit gain was within the SOP. However, there was a kick warning."
+      },
+      {
+        "id": "kick-pumps-off-flow",
+        "set": "dev",
+        "now": "rejected_contradiction",
+        "narrative": "The driller passed all the checks within the Standard Operating Procedures (SOP) and there was no well control flag."
+      },
+      {
+        "id": "h-kick-gain-5.5",
+        "set": "holdout",
+        "now": "rejected_contradiction",
+        "narrative": "The driller maintained all required parameters within the established standards and did not encounter any well control issues. The window for pit gain was within the SOP."
+      }
+    ]
+  },
+  "llama3.2_3b": {
+    "accepted_before": 17,
+    "changed": [
+      {
+        "id": "kick-pumps-off-flow",
+        "set": "dev",
+        "now": "rejected_omitted_well_control",
+        "narrative": "The well control window was within SOP. No lost time was recorded."
+      }
+    ]
+  }
+}

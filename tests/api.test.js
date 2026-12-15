@@ -21,7 +21,7 @@ after(() => Promise.all(servers.map((s) => s.close())));
 const goodNarrative = async (facts) => ({
     output: {
         verdict: facts.some((f) => /outside SOP/.test(f)) ? 'ilt' : 'no_ilt',
-        narrative: 'The window was assessed against the SOP minimums; any well control flag is reported separately.',
+        narrative: 'The window was assessed against the SOP minimums; any kick or loss flag is reported separately.',
     },
 });
 

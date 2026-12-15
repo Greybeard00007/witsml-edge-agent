@@ -84,6 +84,21 @@ function pairsIn(text) {
 }
 
 const WELL_CONTROL_RE = /\b(kick|influx|loss(es)?|lost circulation|well control|flow out|pit|washout|pack-?off|ecd)\b/i;
+/**
+ * A flag has to be named, not just mentioned. "The well control flag was a separate
+ * warning" passed WELL_CONTROL_RE on two lost-circulation windows and told the driller
+ * nothing. No trailing \b: "kick_warning" should count as naming a kick.
+ */
+/** Denying a flag that is raised: "there was no well control flag" on a kick window. */
+const DENIES_FLAG_RE =
+    /\b(no|without any|did not (encounter|have|see|show)( a| any)?|there (was|were) no)\s+(well control|kick|influx|loss|losses|lost circulation|flag)/i;
+const NAMED_CONDITION = {
+    kick_warning: /\b(kick|influx|gain|flow out exceed)/i,
+    lost_circulation: /\b(loss|losses|lost|losing|flow in exceed)/i,
+    washout_risk: /\bwashout/i,
+    packoff_risk: /\bpack-?off/i,
+    ecd_limit: /\becd\b/i,
+};
 const OUTSIDE_RE = /\b(outside|not within|violat\w*|non-?compliant)\b/i;
 const WITHIN_RE = /(?<!not )\bwithin\b|\bcompliant\b|\bno lost time\b/i;
 const CHECK_WORDS = {
@@ -114,8 +129,10 @@ function checkNarrative(output, assessment, facts) {
     const { verdict, narrative } = parsed.data;
     if ((verdict === 'ilt') !== assessment.is_ilt) return { ok: false, reason: 'verdict_mismatch' };
 
-    if (assessment.well_control_status !== 'normal' && !WELL_CONTROL_RE.test(narrative)) {
-        return { ok: false, reason: 'omitted_well_control' };
+    if (assessment.well_control_status !== 'normal') {
+        const named = NAMED_CONDITION[assessment.well_control_status] ?? WELL_CONTROL_RE;
+        if (DENIES_FLAG_RE.test(narrative)) return { ok: false, reason: 'contradiction' };
+        if (!named.test(narrative)) return { ok: false, reason: 'omitted_well_control' };
     }
 
     const outside = OUTSIDE_RE.test(narrative);

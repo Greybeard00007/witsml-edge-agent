@@ -280,3 +280,44 @@ describe('Circuit breaker', () => {
         assert.equal(calls, 2 * (CIRCUIT_TIMEOUTS - 1) + 1, 'every window still reached the model');
     });
 });
+
+describe('A raised flag must be named, never merely mentioned or denied (texts from the 2026-12-15 model runs)', () => {
+    const loss = assess(makeWindow('drilling', repeat(12, { flow_out_gpm: 360 })));
+    const kick = assess(makeWindow('drilling', repeat(12, { flow_out_gpm: 440 })));
+
+    it('the fixture windows carry the flags they are meant to', () => {
+        assert.equal(loss.well_control_status, 'lost_circulation');
+        assert.equal(kick.well_control_status, 'kick_warning');
+    });
+
+    it('"the well control flag was a separate warning" does not name lost circulation (qwen2.5:1.5b)', () => {
+        const r = check(loss, { verdict: 'no_ilt', narrative: 'The well control flag was a separate warning.' });
+        assert.equal(r.reason, 'omitted_well_control');
+    });
+
+    it('denying a raised kick flag is a contradiction (qwen2.5:3b)', () => {
+        for (const narrative of [
+            'The driller passed all the checks within the Standard Operating Procedures (SOP) and there was no well control flag.',
+            'The driller maintained all required checks within the established standards and did not encounter a well control issue.',
+        ]) {
+            assert.equal(check(kick, { verdict: 'no_ilt', narrative }).reason, 'contradiction', narrative);
+        }
+    });
+
+    it('naming the condition passes, including "exceeding" and the raw status name', () => {
+        for (const narrative of [
+            'Within SOP. Separately, a kick warning: flow out exceeds flow in by 40 gpm (limit 25).',
+            'Within SOP. Well control flag: kick_warning, with flow out exceeding flow in by 40 gpm.',
+        ]) {
+            assert.equal(check(kick, { verdict: 'no_ilt', narrative }).ok, true, narrative);
+        }
+        assert.equal(check(loss, { verdict: 'no_ilt', narrative: 'Within SOP, but the well is losing mud: lost circulation.' }).ok, true);
+    });
+
+    it('"no lost time" is not a denial of a flag', () => {
+        assert.equal(
+            check(kick, { verdict: 'no_ilt', narrative: 'No lost time. Kick warning: flow out exceeds flow in by 40 gpm.' }).ok,
+            true
+        );
+    });
+});
