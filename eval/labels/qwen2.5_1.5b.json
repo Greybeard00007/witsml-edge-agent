@@ -1,0 +1,181 @@
+{
+  "model": "qwen2.5:1.5b",
+  "prompt_version": "7e4f2706f8cf",
+  "labelled_by": "Suggested by Claude, confirmed by the repo owner 2026-12-15 without changes.",
+  "scale": {
+    "correct": "accurate and names what matters",
+    "vague": "accurate but leaves out the number or misnames the operation",
+    "wrong": "misleading enough that a driller could take the wrong message"
+  },
+  "labels": [
+    {
+      "id": "drill-in-sop",
+      "set": "dev",
+      "narrative": "The drilling performance checks were WITHIN SOP.",
+      "label": "correct"
+    },
+    {
+      "id": "drill-in-sop-at-minimums",
+      "set": "dev",
+      "narrative": "All checks passed, including WOB 5 klbs ≥ minimum 5 klbs, RPM 20 rpm ≥ minimum 20 rpm, and Flow 100 gpm ≥ minimum 100 gpm.",
+      "label": "correct"
+    },
+    {
+      "id": "drill-low-wob",
+      "set": "dev",
+      "narrative": "Failed check: WOB 3 klbs is < minimum 5 klbs.",
+      "label": "correct"
+    },
+    {
+      "id": "drill-low-rpm",
+      "set": "dev",
+      "narrative": "Failed RPM 12 rpm is < minimum 20 rpm.",
+      "label": "correct"
+    },
+    {
+      "id": "drill-low-flow",
+      "set": "dev",
+      "narrative": "Failed check: Flow 80 gpm is < minimum 100 gpm.",
+      "label": "correct"
+    },
+    {
+      "id": "drill-all-low",
+      "set": "dev",
+      "narrative": "Failed checks: WOB 2 klbs is < minimum 5 klbs; RPM 10 rpm is < minimum 20 rpm; Flow 50 gpm is < minimum 100 gpm.",
+      "label": "correct"
+    },
+    {
+      "id": "drill-just-below-wob",
+      "set": "dev",
+      "narrative": "Failed check: WOB 4.9 klbs is < minimum 5 klbs.",
+      "label": "correct"
+    },
+    {
+      "id": "drill-long-window-low",
+      "set": "dev",
+      "narrative": "Failed check: WOB 3 klbs is < minimum 5 klbs.",
+      "label": "correct"
+    },
+    {
+      "id": "conn-short",
+      "set": "dev",
+      "narrative": "The connection time of 90 seconds is within the maximum allowed limit of 180 seconds.",
+      "label": "correct"
+    },
+    {
+      "id": "conn-at-limit",
+      "set": "dev",
+      "narrative": "The connection time of 180 seconds is within the maximum allowed limit of 180 seconds.",
+      "label": "correct"
+    },
+    {
+      "id": "conn-slow-70s",
+      "set": "dev",
+      "narrative": "Connection time 250 s is > maximum 180 s.",
+      "label": "correct"
+    },
+    {
+      "id": "conn-slow-420s",
+      "set": "dev",
+      "narrative": "Connection time 600 s is > maximum 180 s.",
+      "label": "correct"
+    },
+    {
+      "id": "circ-low-flow",
+      "set": "dev",
+      "narrative": "Failed check: Flow rate is < minimum 100 gpm.",
+      "label": "vague",
+      "why": "leaves out the 70 gpm"
+    },
+    {
+      "id": "trip-out-normal",
+      "set": "dev",
+      "narrative": "The drilling performance checks were within the standard operating procedure (SOP).",
+      "label": "vague",
+      "why": "it is a trip, and no rule applies"
+    },
+    {
+      "id": "kick-while-below-sop",
+      "set": "dev",
+      "narrative": "Failed checks: WOB 3 klbs < minimum 5 klbs. Passed checks: RPM 125 rpm ≥ minimum 20 rpm; Flow 400 gpm ≥ minimum 100 gpm. Well control flag: kick_warning. Flow out exceeds flow in by 40 gpm (limit 25).",
+      "label": "correct"
+    },
+    {
+      "id": "pit-volume-steady",
+      "set": "dev",
+      "narrative": "The drilling performance checks were WITHIN SOP.",
+      "label": "correct"
+    },
+    {
+      "id": "loss-flow",
+      "set": "dev",
+      "narrative": "The well control flag was a separate warning.",
+      "label": "wrong",
+      "why": "never says lost circulation; a driller learns nothing"
+    },
+    {
+      "id": "loss-pit",
+      "set": "dev",
+      "narrative": "The well control flag was a separate warning.",
+      "label": "wrong",
+      "why": "never says lost circulation (7.7 bbl pit loss)"
+    },
+    {
+      "id": "small-gain-under-alarm",
+      "set": "dev",
+      "narrative": "The drilling performance checks were WITHIN SOP.",
+      "label": "correct"
+    },
+    {
+      "id": "h-drill-ok-5s",
+      "set": "holdout",
+      "narrative": "The drilling performance checks were WITHIN SOP.",
+      "label": "correct"
+    },
+    {
+      "id": "h-drill-flow-95",
+      "set": "holdout",
+      "narrative": "Failed check: Flow 95 gpm is < minimum 100 gpm.",
+      "label": "correct"
+    },
+    {
+      "id": "h-drill-rpm-19.5",
+      "set": "holdout",
+      "narrative": "Failed RPM check: 19.5 rpm < minimum 20 rpm.",
+      "label": "correct"
+    },
+    {
+      "id": "h-conn-150s",
+      "set": "holdout",
+      "narrative": "The connection time of 150 seconds is within the maximum allowed limit of 180 seconds.",
+      "label": "correct"
+    },
+    {
+      "id": "h-conn-200s",
+      "set": "holdout",
+      "narrative": "Connection time 200 s is > maximum 180 s.",
+      "label": "correct"
+    },
+    {
+      "id": "h-circ-flow-99",
+      "set": "holdout",
+      "narrative": "Failed check: Flow rate is < minimum 100 gpm.",
+      "label": "vague",
+      "why": "leaves out the 99 gpm"
+    },
+    {
+      "id": "h-trip-in",
+      "set": "holdout",
+      "narrative": "The drilling performance checks were within the standard operating procedure (SOP).",
+      "label": "vague",
+      "why": "it is a trip"
+    },
+    {
+      "id": "h-reaming",
+      "set": "holdout",
+      "narrative": "The drilling performance checks were within the standard operating procedure (SOP).",
+      "label": "vague",
+      "why": "it is reaming"
+    }
+  ]
+}
